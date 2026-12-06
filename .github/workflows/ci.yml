@@ -45,6 +45,9 @@ jobs:
       - name: Check frontend
         run: bun run check
 
+      - name: Test frontend
+        run: bun run test
+
       - name: Build frontend
         run: bun run build
 
