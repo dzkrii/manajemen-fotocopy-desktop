@@ -5,9 +5,18 @@ use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, OnceLock},
 };
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+
+static BACKUP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+pub(crate) fn lock_backup() -> Result<MutexGuard<'static, ()>, String> {
+    BACKUP_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .try_lock()
+        .map_err(|_| "Cadangan sedang berjalan".to_string())
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -64,7 +73,7 @@ fn info(path: &Path) -> Result<BackupInfo, String> {
         created_at: created,
     })
 }
-fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
+pub(crate) fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
     if dst.exists() {
         fs::remove_file(dst).map_err(|e| e.to_string())?
     }
@@ -82,6 +91,7 @@ fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 fn create_auto(app: &AppHandle, state: &AppDb) -> Result<BackupFile, String> {
+    let _guard = lock_backup()?;
     let dir = backups_dir(app)?;
     let path = dir.join(format!("auto-{}.db", stamp()));
     let c = db::conn(state)?;
@@ -136,7 +146,7 @@ fn validate_name(name: &str) -> Result<(), String> {
     }
     Ok(())
 }
-fn validate_backup(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_backup(path: &Path) -> Result<(), String> {
     let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| "File backup bukan database SQLite yang sah".to_string())?;
     let integrity: String = c
@@ -159,7 +169,12 @@ fn validate_backup(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<BackupInfo, String> {
+pub(crate) fn install_import(
+    app: &AppHandle,
+    state: &AppDb,
+    source: &Path,
+) -> Result<BackupInfo, String> {
+    let _guard = lock_backup()?;
     validate_backup(source)?;
     let target = app_db_path(app)?;
     let parent = target.parent().ok_or("Lokasi database tidak valid")?;

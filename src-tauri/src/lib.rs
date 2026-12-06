@@ -1,5 +1,6 @@
 mod backup;
 mod db;
+mod google;
 mod reports;
 mod services;
 mod settings;
@@ -373,6 +374,7 @@ pub fn run() {
             db::seed(&conn).map_err(std::io::Error::other)?;
             app.manage(AppDb(Mutex::new(conn)));
             let handle = app.handle().clone();
+            google::start_auto_backup_scheduler(handle.clone());
             std::thread::spawn(move || {
                 backup::startup_auto_backup(handle);
             });
@@ -399,7 +401,15 @@ pub fn run() {
             backup::backup_import_dialog,
             backup::backup_auto_list,
             backup::backup_now,
-            backup::backup_restore
+            backup::backup_restore,
+            google::google_status,
+            google::google_sign_in,
+            google::google_sign_out,
+            google::google_set_auto_backup,
+            google::cloud_backup_now,
+            google::cloud_backup_list,
+            google::cloud_backup_restore,
+            google::cloud_backup_delete
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan aplikasi");

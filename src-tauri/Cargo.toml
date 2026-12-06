@@ -26,7 +26,15 @@ chrono = { version = "0.4", features = ["serde"] }
 tauri-plugin-dialog = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls"] }
+keyring = { version = "3", features = ["windows-native"] }
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+url = "2"
+flate2 = "1"
+open = "5"
 
 [dev-dependencies]
 tempfile = "3"
