@@ -64,6 +64,17 @@ pub fn initialize(c: &Connection) -> Result<(), Error> {
         c.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
         c.execute("INSERT INTO schema_migrations VALUES('0001', ?1)", [now()])?;
     }
+    let applied: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0002')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !applied {
+        let tx = c.unchecked_transaction()?;
+        tx.execute_batch(include_str!("../migrations/0002_settings.sql"))?;
+        tx.execute("INSERT INTO schema_migrations VALUES('0002', ?1)", [now()])?;
+        tx.commit()?;
+    }
     Ok(())
 }
 pub fn seed(c: &Connection) -> Result<(), Error> {
