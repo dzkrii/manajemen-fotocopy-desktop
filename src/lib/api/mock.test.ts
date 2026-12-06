@@ -13,6 +13,7 @@ async function loadFreshApi(now: Date = BASE_TIME): Promise<Api> {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -623,6 +624,121 @@ describe("api (mock contract)", () => {
 
       const list = await api.backupAutoList();
       expect(list.some((b) => b.name.startsWith("safety-before-restore-"))).toBe(true);
+    });
+  });
+
+  describe("Google Drive backup (Phase 3 mock)", () => {
+    it("starts configured and signed out, signs in after ~800ms, and blocks concurrent sign-in", async () => {
+      const api = await loadFreshApi();
+
+      const initial = await api.googleStatus();
+      expect(initial).toEqual({
+        configured: true,
+        signedIn: false,
+        email: null,
+        autoBackup: false,
+        lastCloudBackupAt: null,
+        lastCloudError: null,
+      });
+
+      await expect(api.cloudBackupList()).rejects.toThrow(
+        "Silakan masuk dengan Google terlebih dahulu.",
+      );
+
+      const signInPromise = api.googleSignIn();
+      await expect(api.googleSignIn()).rejects.toThrow("Proses masuk sedang berlangsung.");
+
+      await vi.advanceTimersByTimeAsync(800);
+      const signedIn = await signInPromise;
+      expect(signedIn.configured).toBe(true);
+      expect(signedIn.signedIn).toBe(true);
+      expect(signedIn.email).toBeTruthy();
+      expect(signedIn.lastCloudBackupAt).toBeTruthy();
+
+      const list = await api.cloudBackupList();
+      expect(list.length).toBeGreaterThan(0);
+      expect(list[0].name).toMatch(/^fotocopy-\d{8}-\d{6}\.db\.gz$/);
+
+      const autoOn = await api.googleSetAutoBackup(true);
+      expect(autoOn.autoBackup).toBe(true);
+
+      const signedOut = await api.googleSignOut();
+      expect(signedOut.signedIn).toBe(false);
+      expect(signedOut.email).toBeNull();
+    });
+
+    it("caps cloudBackupList at 14 entries and supports restore and delete", async () => {
+      const api = await loadFreshApi();
+
+      const signInPromise = api.googleSignIn();
+      await vi.advanceTimersByTimeAsync(800);
+      await signInPromise;
+
+      await api.settingsSave({
+        storeName: "Toko Snapshot Cloud",
+        storeAddress: "Jl. Cloud 1",
+        storePhone: "08999",
+      });
+      const snapshot = await api.cloudBackupNow();
+      expect(snapshot.name).toMatch(/^fotocopy-\d{8}-\d{6}(?:-\d+)?\.db\.gz$/);
+
+      await api.settingsSave({
+        storeName: "Toko Setelah Cloud",
+        storeAddress: "Jl. Baru",
+        storePhone: "08111",
+      });
+
+      const info = await api.cloudBackupRestore(snapshot.id);
+      expect(info.path).toContain(snapshot.name);
+      expect((await api.settingsGet()).storeName).toBe("Toko Snapshot Cloud");
+
+      const localBackups = await api.backupAutoList();
+      expect(localBackups.some((b) => b.name.startsWith("safety-before-cloud-restore-"))).toBe(
+        true,
+      );
+
+      // Create 15 more cloud backups rapidly and verify cap at 14
+      const createdIds: string[] = [];
+      for (let i = 0; i < 15; i++) {
+        vi.setSystemTime(new Date(2026, 11, 6, 12, 1, i));
+        const created = await api.cloudBackupNow();
+        createdIds.push(created.id);
+      }
+      expect(new Set(createdIds).size).toBe(15);
+
+      const list = await api.cloudBackupList();
+      expect(list).toHaveLength(14);
+      expect(list[0].id).toBe(createdIds[14]);
+
+      await api.cloudBackupDelete(list[0].id);
+      const afterDelete = await api.cloudBackupList();
+      expect(afterDelete).toHaveLength(13);
+      await expect(api.cloudBackupDelete("tidak-ada")).rejects.toThrow(
+        "Cadangan di Google Drive tidak ditemukan.",
+      );
+      await expect(api.cloudBackupRestore("../jahat")).rejects.toThrow(
+        "ID cadangan cloud tidak valid.",
+      );
+    });
+
+    it("supports ?google=unconfigured and ?google=fail query parameters in mock mode", async () => {
+      vi.stubGlobal("window", { location: { search: "?google=unconfigured" } });
+      const apiUnconf = await loadFreshApi();
+      const statusUnconf = await apiUnconf.googleStatus();
+      expect(statusUnconf.configured).toBe(false);
+      expect(statusUnconf.signedIn).toBe(false);
+      await expect(apiUnconf.googleSignIn()).rejects.toThrow(/belum dikonfigurasi/i);
+
+      vi.stubGlobal("window", { location: { search: "?google=fail" } });
+      const apiFail = await loadFreshApi();
+      const statusFail = await apiFail.googleStatus();
+      expect(statusFail.configured).toBe(true);
+      expect(statusFail.signedIn).toBe(false);
+      const failPromise = apiFail.googleSignIn();
+      const expectation = expect(failPromise).rejects.toThrow("Masuk dibatalkan");
+      await vi.advanceTimersByTimeAsync(800);
+      await expectation;
+      expect((await apiFail.googleStatus()).signedIn).toBe(false);
     });
   });
 });

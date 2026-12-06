@@ -144,6 +144,22 @@ export interface BackupFile {
   createdAt: string;
 }
 
+export interface GoogleStatus {
+  configured: boolean;
+  signedIn: boolean;
+  email: string | null;
+  autoBackup: boolean;
+  lastCloudBackupAt: string | null;
+  lastCloudError: string | null;
+}
+
+export interface CloudBackup {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
 // === Input & Filter Types ===
 
 export interface PriceTierInput {

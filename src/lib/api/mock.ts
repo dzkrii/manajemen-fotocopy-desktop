@@ -2,7 +2,9 @@ import type { Api } from "$lib/api/types";
 import type {
   BackupFile,
   BackupInfo,
+  CloudBackup,
   DailyReport,
+  GoogleStatus,
   PaymentMethod,
   PriceTier,
   RangeReport,
@@ -62,6 +64,9 @@ interface MockDb {
   settings: Settings;
   autoBackups: BackupFile[];
   backupSnapshots: Record<string, Settings>;
+  google: GoogleStatus;
+  cloudBackups: CloudBackup[];
+  cloudSnapshots: Record<string, Settings>;
 }
 
 function createSeedDb(): MockDb {
@@ -554,6 +559,18 @@ function createSeedDb(): MockDb {
     };
   });
 
+  const cloudBackups: CloudBackup[] = [1, 2, 3].map((daysAgo, idx) => {
+    const d = new Date(todayBase.getTime() - daysAgo * 86400_000);
+    d.setHours(17, 30, 0, 0);
+    const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+    return {
+      id: `cloud-seed-${idx + 1}`,
+      name: `fotocopy-${stamp}.db.gz`,
+      sizeBytes: 64_512 + (3 - daysAgo) * 2_048,
+      createdAt: d.toISOString(),
+    };
+  });
+
   return {
     services,
     stockItems,
@@ -566,10 +583,78 @@ function createSeedDb(): MockDb {
     },
     autoBackups,
     backupSnapshots: {},
+    google: {
+      configured: true,
+      signedIn: false,
+      email: null,
+      autoBackup: false,
+      lastCloudBackupAt: null,
+      lastCloudError: null,
+    },
+    cloudBackups,
+    cloudSnapshots: {},
   };
 }
 
 const db: MockDb = createSeedDb();
+let googleSignInPending = false;
+let googleQueryApplied = false;
+
+function getGoogleMockParam(): string | null {
+  if (typeof window === "undefined" || !window.location?.search) {
+    return null;
+  }
+  return new URLSearchParams(window.location.search).get("google");
+}
+
+function applyInitialGoogleQueryState() {
+  if (googleQueryApplied) return;
+  googleQueryApplied = true;
+  const mode = getGoogleMockParam();
+  if (mode === "unconfigured") {
+    db.google.configured = false;
+    db.google.signedIn = false;
+    db.google.email = null;
+  } else if (mode === "signedin") {
+    db.google.configured = true;
+    db.google.signedIn = true;
+    db.google.email = "toko.berkah@example.com";
+    db.google.autoBackup = true;
+    db.google.lastCloudBackupAt = db.cloudBackups[0]?.createdAt ?? null;
+  } else if (mode === "cloud-error") {
+    db.google.configured = true;
+    db.google.signedIn = true;
+    db.google.email = "toko.berkah@example.com";
+    db.google.autoBackup = true;
+    db.google.lastCloudBackupAt = db.cloudBackups[0]?.createdAt ?? null;
+    db.google.lastCloudError = "Cadangan otomatis gagal karena koneksi internet terputus.";
+  } else if (mode === "empty") {
+    db.google.configured = true;
+    db.google.signedIn = true;
+    db.google.email = "toko.berkah@example.com";
+    db.google.autoBackup = false;
+    db.google.lastCloudBackupAt = null;
+    db.cloudBackups = [];
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function uniqueCloudBackupName(date: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}${p(date.getSeconds())}`;
+  const base = `fotocopy-${stamp}`;
+  if (!db.cloudBackups.some((b) => b.name === `${base}.db.gz`)) {
+    return `${base}.db.gz`;
+  }
+  let suffix = 2;
+  while (db.cloudBackups.some((b) => b.name === `${base}-${suffix}.db.gz`)) {
+    suffix += 1;
+  }
+  return `${base}-${suffix}.db.gz`;
+}
 
 function uniqueBackupName(prefix: string, date: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -1260,5 +1345,180 @@ export const mockApi: Api = {
       sizeBytes: target.sizeBytes,
       createdAt: now.toISOString(),
     };
+  },
+
+  async googleStatus(): Promise<GoogleStatus> {
+    applyInitialGoogleQueryState();
+    const mode = getGoogleMockParam();
+    if (mode === "offline" || mode === "error") {
+      throw new Error("Tidak dapat memuat status Google Drive. Periksa koneksi Anda.");
+    }
+    return clone(db.google);
+  },
+
+  async googleSignIn(): Promise<GoogleStatus> {
+    applyInitialGoogleQueryState();
+    if (googleSignInPending) {
+      throw new Error("Proses masuk sedang berlangsung.");
+    }
+    if (!db.google.configured) {
+      throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+    }
+
+    googleSignInPending = true;
+    try {
+      await delay(800);
+      const mode = getGoogleMockParam();
+      if (mode === "unconfigured") {
+        db.google.configured = false;
+        throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+      }
+      if (mode === "fail" || mode === "denied") {
+        throw new Error("Masuk dibatalkan");
+      }
+      if (mode === "timeout") {
+        throw new Error("Waktu masuk habis");
+      }
+      if (mode === "offline" || mode === "error") {
+        throw new Error("Gagal terhubung ke Google. Periksa koneksi internet Anda.");
+      }
+
+      db.google.signedIn = true;
+      db.google.email = "toko.berkah@example.com";
+      db.google.lastCloudError = null;
+      if (!db.google.lastCloudBackupAt && db.cloudBackups.length > 0) {
+        db.google.lastCloudBackupAt = db.cloudBackups[0].createdAt;
+      }
+      return clone(db.google);
+    } finally {
+      googleSignInPending = false;
+    }
+  },
+
+  async googleSignOut(): Promise<GoogleStatus> {
+    applyInitialGoogleQueryState();
+    db.google.signedIn = false;
+    db.google.email = null;
+    db.google.lastCloudError = null;
+    return clone(db.google);
+  },
+
+  async googleSetAutoBackup(enabled: boolean): Promise<GoogleStatus> {
+    applyInitialGoogleQueryState();
+    if (!db.google.configured) {
+      throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+    }
+    if (!db.google.signedIn) {
+      throw new Error("Silakan masuk dengan Google terlebih dahulu.");
+    }
+    db.google.autoBackup = Boolean(enabled);
+    return clone(db.google);
+  },
+
+  async cloudBackupNow(): Promise<CloudBackup> {
+    applyInitialGoogleQueryState();
+    if (!db.google.configured) {
+      throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+    }
+    if (!db.google.signedIn) {
+      throw new Error("Silakan masuk dengan Google terlebih dahulu.");
+    }
+    const mode = getGoogleMockParam();
+    if (mode === "offline" || mode === "error") {
+      throw new Error("Gagal mengunggah cadangan ke Google Drive. Periksa koneksi internet Anda.");
+    }
+
+    const now = new Date();
+    const entry: CloudBackup = {
+      id: `cloud-${uuid()}`,
+      name: uniqueCloudBackupName(now),
+      sizeBytes: 68_608 + db.transactions.length * 256,
+      createdAt: now.toISOString(),
+    };
+    db.cloudSnapshots[entry.id] = clone(db.settings);
+    db.cloudBackups.unshift(entry);
+    db.cloudBackups = db.cloudBackups
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 14);
+    db.google.lastCloudBackupAt = entry.createdAt;
+    db.google.lastCloudError = null;
+    return clone(entry);
+  },
+
+  async cloudBackupList(): Promise<CloudBackup[]> {
+    applyInitialGoogleQueryState();
+    if (!db.google.configured) {
+      throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+    }
+    if (!db.google.signedIn) {
+      throw new Error("Silakan masuk dengan Google terlebih dahulu.");
+    }
+    const mode = getGoogleMockParam();
+    if (mode === "offline" || mode === "error") {
+      throw new Error("Gagal memuat daftar cadangan dari Google Drive. Periksa koneksi internet Anda.");
+    }
+    const sorted = [...db.cloudBackups].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    return clone(sorted);
+  },
+
+  async cloudBackupRestore(id: string): Promise<BackupInfo> {
+    applyInitialGoogleQueryState();
+    if (!db.google.configured) {
+      throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+    }
+    if (!db.google.signedIn) {
+      throw new Error("Silakan masuk dengan Google terlebih dahulu.");
+    }
+    if (!id || id.includes("/") || id.includes("\\") || id.includes("..")) {
+      throw new Error("ID cadangan cloud tidak valid.");
+    }
+    const target = db.cloudBackups.find((b) => b.id === id);
+    if (!target) {
+      throw new Error("Cadangan di Google Drive tidak ditemukan.");
+    }
+
+    const now = new Date();
+    const safetyName = uniqueBackupName("safety-before-cloud-restore", now);
+    const currentSnapshot = clone(db.settings);
+
+    const restoredSettings = db.cloudSnapshots[id];
+    if (restoredSettings) {
+      db.settings = clone(restoredSettings);
+    }
+
+    db.backupSnapshots[safetyName] = currentSnapshot;
+    db.autoBackups.unshift({
+      name: safetyName,
+      sizeBytes: 156_672 + db.transactions.length * 512,
+      createdAt: now.toISOString(),
+    });
+    db.autoBackups = db.autoBackups.slice(0, 14);
+
+    return {
+      path: `Google Drive/${target.name}`,
+      sizeBytes: target.sizeBytes,
+      createdAt: now.toISOString(),
+    };
+  },
+
+  async cloudBackupDelete(id: string): Promise<void> {
+    applyInitialGoogleQueryState();
+    if (!db.google.configured) {
+      throw new Error("Fitur cadangan Google Drive belum dikonfigurasi pada versi ini.");
+    }
+    if (!db.google.signedIn) {
+      throw new Error("Silakan masuk dengan Google terlebih dahulu.");
+    }
+    if (!id || id.includes("/") || id.includes("\\") || id.includes("..")) {
+      throw new Error("ID cadangan cloud tidak valid.");
+    }
+    const idx = db.cloudBackups.findIndex((b) => b.id === id);
+    if (idx < 0) {
+      throw new Error("Cadangan di Google Drive tidak ditemukan.");
+    }
+    db.cloudBackups.splice(idx, 1);
+    delete db.cloudSnapshots[id];
   },
 };

@@ -3,7 +3,9 @@ import type { Api } from "$lib/api/types";
 import type {
   BackupFile,
   BackupInfo,
+  CloudBackup,
   DailyReport,
+  GoogleStatus,
   RangeReport,
   Service,
   ServiceInput,
@@ -107,5 +109,37 @@ export const tauriApi: Api = {
 
   backupRestore(name: string) {
     return invoke<BackupInfo>("backup_restore", { name });
+  },
+
+  googleStatus() {
+    return invoke<GoogleStatus>("google_status");
+  },
+
+  googleSignIn() {
+    return invoke<GoogleStatus>("google_sign_in");
+  },
+
+  googleSignOut() {
+    return invoke<GoogleStatus>("google_sign_out");
+  },
+
+  googleSetAutoBackup(enabled: boolean) {
+    return invoke<GoogleStatus>("google_set_auto_backup", { enabled });
+  },
+
+  cloudBackupNow() {
+    return invoke<CloudBackup>("cloud_backup_now");
+  },
+
+  cloudBackupList() {
+    return invoke<CloudBackup[]>("cloud_backup_list");
+  },
+
+  cloudBackupRestore(id: string) {
+    return invoke<BackupInfo>("cloud_backup_restore", { id });
+  },
+
+  cloudBackupDelete(id: string) {
+    return invoke<void>("cloud_backup_delete", { id });
   },
 };
