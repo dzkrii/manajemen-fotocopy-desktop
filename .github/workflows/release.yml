@@ -1,0 +1,64 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-release:
+    name: Build Windows NSIS installer
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Bun and Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-deps-${{ hashFiles('bun.lock', 'src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-deps-
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Resolve release tag
+        id: release
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+            $tag = "v$($config.version)"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Build installer and create draft release
+        uses: tauri-apps/tauri-action@v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          tagName: ${{ steps.release.outputs.tag }}
+          releaseName: Manajemen Fotocopy ${{ steps.release.outputs.tag }}
+          releaseBody: Installer Windows untuk Manajemen Fotocopy.
+          releaseDraft: true
+          args: --bundles nsis
+          uploadWorkflowArtifacts: true
