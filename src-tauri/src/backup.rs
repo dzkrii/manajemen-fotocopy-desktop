@@ -5,9 +5,18 @@ use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, OnceLock},
 };
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+
+static BACKUP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+pub(crate) fn lock_backup() -> Result<MutexGuard<'static, ()>, String> {
+    BACKUP_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .try_lock()
+        .map_err(|_| "Cadangan sedang berjalan".to_string())
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +51,17 @@ fn backups_dir(app: &AppHandle) -> Result<PathBuf, String> {
 fn stamp() -> String {
     Local::now().format("%Y%m%d-%H%M%S-%3f").to_string()
 }
+struct ImportTemp(PathBuf);
+impl Drop for ImportTemp {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = self.0.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let _ = fs::remove_file(PathBuf::from(sidecar));
+        }
+    }
+}
 fn safe_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -64,7 +84,7 @@ fn info(path: &Path) -> Result<BackupInfo, String> {
         created_at: created,
     })
 }
-fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
+pub(crate) fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
     if dst.exists() {
         fs::remove_file(dst).map_err(|e| e.to_string())?
     }
@@ -82,6 +102,7 @@ fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 fn create_auto(app: &AppHandle, state: &AppDb) -> Result<BackupFile, String> {
+    let _guard = lock_backup()?;
     let dir = backups_dir(app)?;
     let path = dir.join(format!("auto-{}.db", stamp()));
     let c = db::conn(state)?;
@@ -136,7 +157,7 @@ fn validate_name(name: &str) -> Result<(), String> {
     }
     Ok(())
 }
-fn validate_backup(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_backup(path: &Path) -> Result<(), String> {
     let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| "File backup bukan database SQLite yang sah".to_string())?;
     let integrity: String = c
@@ -159,25 +180,50 @@ fn validate_backup(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<BackupInfo, String> {
-    validate_backup(source)?;
+pub(crate) fn install_import(
+    app: &AppHandle,
+    state: &AppDb,
+    source: &Path,
+) -> Result<BackupInfo, String> {
     let target = app_db_path(app)?;
+    let backup_dir = backups_dir(app)?;
+    install_import_at(state, source, &target, &backup_dir)
+}
+
+pub(crate) fn install_import_at(
+    state: &AppDb,
+    source: &Path,
+    target: &Path,
+    backup_dir: &Path,
+) -> Result<BackupInfo, String> {
+    let _guard = lock_backup()?;
+    install_import_at_locked(state, source, target, backup_dir)
+}
+
+pub(crate) fn install_import_at_locked(
+    state: &AppDb,
+    source: &Path,
+    target: &Path,
+    backup_dir: &Path,
+) -> Result<BackupInfo, String> {
+    validate_backup(source)?;
     let parent = target.parent().ok_or("Lokasi database tidak valid")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
     let temp = parent.join(format!("import-{}.tmp.db", stamp()));
+    let _temp_cleanup = ImportTemp(temp.clone());
     fs::copy(source, &temp).map_err(|e| e.to_string())?;
     validate_backup(&temp)?;
     {
         let c = Connection::open(&temp).map_err(|e| e.to_string())?;
         db::initialize(&c).map_err(|e| e.to_string())?;
     }
-    let backup_dir = backups_dir(app)?;
     let safety = backup_dir.join(format!("safety-before-import-{}.db", stamp()));
     {
         let active = db::conn(state)?;
         copy_db(&active, &safety)?;
     }
-    rotate_safety(&backup_dir, 5)?;
+    rotate_safety(backup_dir, 5)?;
     let old = target.with_extension("db.previous");
     if old.exists() {
         fs::remove_file(&old).map_err(|e| e.to_string())?
@@ -193,9 +239,9 @@ fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<Backu
     drop(active);
     drop(previous_connection);
     if target.exists()
-        && let Err(e) = fs::rename(&target, &old)
+        && let Err(e) = fs::rename(target, &old)
     {
-        let restored = Connection::open(&target)
+        let restored = Connection::open(target)
             .map_err(|restore| format!("{}; database lama gagal dibuka ulang: {}", e, restore))?;
         *state
             .0
@@ -203,11 +249,11 @@ fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<Backu
             .map_err(|_| "Database sedang sibuk".to_string())? = restored;
         return Err(e.to_string());
     }
-    if let Err(e) = fs::rename(&temp, &target) {
+    if let Err(e) = fs::rename(&temp, target) {
         if old.exists() {
-            let _ = fs::rename(&old, &target);
+            let _ = fs::rename(&old, target);
         }
-        let restored = Connection::open(&target)
+        let restored = Connection::open(target)
             .map_err(|restore| format!("{}; database lama gagal dibuka ulang: {}", e, restore))?;
         *state
             .0
@@ -215,7 +261,7 @@ fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<Backu
             .map_err(|_| "Database sedang sibuk".to_string())? = restored;
         return Err(e.to_string());
     }
-    let reopened = match Connection::open(&target).and_then(|c| {
+    let reopened = match Connection::open(target).and_then(|c| {
         db::initialize(&c).map_err(|e| {
             rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e)))
         })?;
@@ -223,11 +269,11 @@ fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<Backu
     }) {
         Ok(c) => c,
         Err(e) => {
-            let _ = fs::remove_file(&target);
+            let _ = fs::remove_file(target);
             if old.exists() {
-                let _ = fs::rename(&old, &target);
+                let _ = fs::rename(&old, target);
             }
-            let restored = Connection::open(&target).map_err(|restore| {
+            let restored = Connection::open(target).map_err(|restore| {
                 format!("{}; database lama gagal dibuka ulang: {}", e, restore)
             })?;
             *state
@@ -243,7 +289,7 @@ fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<Backu
         .map_err(|_| "Database sedang sibuk".to_string())?;
     *active = reopened;
     let _ = fs::remove_file(old);
-    info(&target)
+    info(target)
 }
 
 #[tauri::command]
@@ -263,6 +309,7 @@ pub async fn backup_export_dialog(
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
+    let _guard = lock_backup()?;
     let c = db::conn(&state)?;
     copy_db(&c, &path)?;
     Ok(Some(info(&path)?))
