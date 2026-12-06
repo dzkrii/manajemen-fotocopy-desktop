@@ -1,0 +1,225 @@
+<script lang="ts">
+  import { page } from "$app/state";
+  import "$lib/styles/tokens.css";
+  import "$lib/styles/global.css";
+  import Icon from "$lib/components/Icon.svelte";
+  import ToastHost from "$lib/components/ToastHost.svelte";
+
+  let { children } = $props();
+
+  const isTauri =
+    typeof window !== "undefined" &&
+    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
+
+  const navItems = [
+    { href: "/", label: "Kasir", icon: "cashier" as const },
+    { href: "/riwayat", label: "Riwayat Transaksi", icon: "history" as const },
+    { href: "/layanan", label: "Layanan & Harga", icon: "services" as const },
+    { href: "/stok", label: "Stok", icon: "stock" as const },
+    { href: "/laporan", label: "Laporan Harian", icon: "report" as const },
+  ];
+
+  function isActive(href: string): boolean {
+    const pathname = page.url.pathname;
+    if (href === "/") return pathname === "/";
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
+</script>
+
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Navigasi utama">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">FC</div>
+      <div class="brand-text">
+        <div class="brand-name">Kasir Fotocopy</div>
+        <div class="brand-mode">
+          {isTauri ? "Lokal SQLite" : "Mode Simulasi (Mock)"}
+        </div>
+      </div>
+    </div>
+
+    <nav class="nav-list">
+      {#each navItems as item (item.href)}
+        {@const active = isActive(item.href)}
+        <a
+          href={item.href}
+          class={["nav-link", active && "active"]}
+          aria-current={active ? "page" : undefined}
+        >
+          <Icon name={item.icon} size={18} />
+          <span class="nav-label">{item.label}</span>
+        </a>
+      {/each}
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="shortcut-hint">
+        <span class="kbd">/</span> atau <span class="kbd">F2</span> cari layanan
+      </div>
+      <div class="shortcut-hint">
+        <span class="kbd">Ctrl+Enter</span> bayar cepat
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    {@render children()}
+  </main>
+</div>
+
+<ToastHost />
+
+<style>
+  .app-shell {
+    display: flex;
+    min-height: 100vh;
+    width: 100%;
+    background: var(--bg-app);
+  }
+
+  .sidebar {
+    width: 232px;
+    flex-shrink: 0;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-weight: 800;
+    font-size: var(--text-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    letter-spacing: 0.02em;
+  }
+
+  .brand-text {
+    min-width: 0;
+  }
+
+  .brand-name {
+    font-size: var(--text-sm);
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+
+  .brand-mode {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .nav-list {
+    padding: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text-secondary);
+    border: 1px solid transparent;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .nav-link:hover:not(.active) {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+  }
+
+  .nav-link.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .nav-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidebar-footer {
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .shortcut-hint {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .main-content {
+    flex: 1;
+    min-width: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media (max-width: 860px) {
+    .app-shell {
+      flex-direction: column;
+    }
+
+    .sidebar {
+      width: 100%;
+      height: auto;
+      position: static;
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-list {
+      flex-direction: row;
+      overflow-x: auto;
+      padding: var(--space-2) var(--space-3);
+    }
+
+    .nav-link {
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer {
+      display: none;
+    }
+  }
+</style>
