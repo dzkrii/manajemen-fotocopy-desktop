@@ -27,3 +27,17 @@ Tambahkan repository secrets `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` di Gi
 Untuk menguji login, unggah/unduh, dan pemulihan, jalankan aplikasi build lokal dengan client milik pengembang, pilih **Masuk dengan Google**, setujui izin, lalu cek bahwa backup muncul pada Google Drive → **Storage → Application data** (folder tersembunyi khusus aplikasi). Lakukan uji pemulihan pada salinan data yang aman. Untuk menguji login ulang, buka [Akun Google → Koneksi pihak ketiga](https://myaccount.google.com/connections), pilih aplikasi, lalu cabut akses.
 
 Client secret pada tipe **Desktop app** tidak benar-benar rahasia: aplikasi desktop yang didistribusikan tidak dapat menyembunyikan rahasia dari pemilik perangkat. Jangan menanam kredensial pengguna; refresh token pengguna disimpan melalui Windows Credential Manager.
+
+## Daftar uji manual
+
+Pengujian otomatis memakai HTTP palsu dan penyimpan token memori. Sebelum rilis, lakukan pengujian berikut dengan kredensial pengembang dan akun uji:
+
+1. Masuk dengan Google sungguhan, pastikan browser menampilkan layar persetujuan yang benar, lalu pastikan email terlihat pada status aplikasi.
+2. Jalankan backup, periksa berkas di Drive **Application data**, lalu unduh dan pulihkan pada data uji. Pastikan aplikasi kembali menampilkan data dari snapshot.
+3. Pada Windows, pastikan refresh token bertahan setelah aplikasi ditutup dan dibuka lagi, serta keluar menghapus token dari Windows Credential Manager.
+4. Cabut akses aplikasi dari [Akun Google → Koneksi pihak ketiga](https://myaccount.google.com/connections), minta daftar/backup cloud, dan pastikan aplikasi memberi pesan agar pengguna masuk kembali.
+5. Jalankan build dengan client ID produksi untuk memastikan layar persetujuan dan konfigurasi publikasi sesuai akun pengembang.
+
+## Untuk pengguna toko
+
+Tekan **Masuk dengan Google** untuk memilih akun dan memberi izin aplikasi menyimpan snapshot cadangan di ruang khusus aplikasi pada Google Drive. Aplikasi hanya mengunggah cadangan; saat pemulihan, seluruh data lokal diganti dengan isi snapshot yang dipilih. Untuk mencabut izin, buka [Koneksi pihak ketiga di Akun Google](https://myaccount.google.com/connections), pilih aplikasi ini, lalu pilih **Hapus akses**.
