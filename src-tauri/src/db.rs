@@ -5,6 +5,34 @@ use uuid::Uuid;
 pub fn now() -> String {
     Utc::now().to_rfc3339()
 }
+pub fn local_date() -> String {
+    local_date_at(Utc::now())
+}
+pub fn local_date_at(value: chrono::DateTime<Utc>) -> String {
+    (value + chrono::Duration::hours(7))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+pub fn local_day_bounds(date: &str) -> Result<(String, String), String> {
+    let parsed = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map_err(|_| "Format tanggal harus YYYY-MM-DD".to_string())?;
+    let offset = chrono::FixedOffset::east_opt(7 * 3600).expect("offset valid");
+    let start = parsed
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight valid")
+        .and_local_timezone(offset)
+        .single()
+        .expect("fixed offset")
+        .with_timezone(&Utc);
+    let end = (parsed.succ_opt().ok_or("Tanggal tidak valid")?)
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight valid")
+        .and_local_timezone(offset)
+        .single()
+        .expect("fixed offset")
+        .with_timezone(&Utc);
+    Ok((start.to_rfc3339(), end.to_rfc3339()))
+}
 pub fn id() -> String {
     Uuid::new_v4().to_string()
 }

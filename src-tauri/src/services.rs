@@ -5,6 +5,7 @@ use tauri::State;
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PriceTier {
+    #[serde(default)]
     pub id: String,
     pub min_qty: i64,
     pub price: i64,
@@ -12,6 +13,7 @@ pub struct PriceTier {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct StockUsage {
+    #[serde(default)]
     pub id: String,
     pub stock_item_id: String,
     pub qty_per_unit: f64,
@@ -50,6 +52,12 @@ pub fn services_list(
     state: State<'_, AppDb>,
 ) -> Result<Vec<Service>, String> {
     let c = db::conn(&state)?;
+    services_list_db(&c, include_inactive)
+}
+pub fn services_list_db(
+    c: &rusqlite::Connection,
+    include_inactive: bool,
+) -> Result<Vec<Service>, String> {
     let mut q=c.prepare("SELECT id,name,category,unit,price,active,created_at,updated_at FROM services WHERE deleted_at IS NULL AND (?1 OR active=1) ORDER BY name").map_err(|e|e.to_string())?;
     let rows = q
         .query_map([include_inactive], |r| {
@@ -113,6 +121,9 @@ pub fn services_list(
 #[tauri::command]
 pub fn service_save(input: ServiceInput, state: State<'_, AppDb>) -> Result<Service, String> {
     let c = db::conn(&state)?;
+    service_save_db(&c, input)
+}
+pub fn service_save_db(c: &rusqlite::Connection, input: ServiceInput) -> Result<Service, String> {
     let stamp = db::now();
     let sid = input.id.unwrap_or_else(db::id);
     let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
@@ -126,8 +137,7 @@ pub fn service_save(input: ServiceInput, state: State<'_, AppDb>) -> Result<Serv
         tx.execute("INSERT INTO service_stock_usage(id,service_id,stock_item_id,qty_per_unit,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",rusqlite::params![db::id(),sid,u.stock_item_id,u.qty_per_unit,stamp]).map_err(|e|e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
-    drop(c);
-    services_list(true, state)?
+    services_list_db(c, true)?
         .into_iter()
         .find(|s| s.id == sid)
         .ok_or_else(|| "Layanan tidak ditemukan".into())

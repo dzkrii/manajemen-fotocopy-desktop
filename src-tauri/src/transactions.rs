@@ -24,7 +24,7 @@ pub struct Filter {
     pub status: Option<String>,
     pub limit: Option<i64>,
 }
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     pub id: String,
@@ -36,7 +36,7 @@ pub struct Item {
     pub unit_price: i64,
     pub subtotal: i64,
 }
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub id: String,
@@ -82,20 +82,29 @@ pub fn transaction_create(
     input: CreateInput,
     state: State<'_, AppDb>,
 ) -> Result<Transaction, String> {
+    let mut c = db::conn(&state)?;
+    transaction_create_db(&mut c, input)
+}
+pub fn transaction_create_db(
+    c: &mut rusqlite::Connection,
+    input: CreateInput,
+) -> Result<Transaction, String> {
     if !["tunai", "transfer", "qris"].contains(&input.payment_method.as_str())
         || input.items.is_empty()
     {
         return Err("Data transaksi tidak valid".into());
     }
-    let mut c = db::conn(&state)?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let id = db::id();
     let stamp = db::now();
-    let day = &stamp[..10].replace('-', "");
+    let day = chrono::DateTime::parse_from_rfc3339(&stamp)
+        .map(|value| db::local_date_at(value.to_utc()))
+        .unwrap_or_else(|_| db::local_date())
+        .replace('-', "");
     let seq: i64 = tx
         .query_row(
             "SELECT count(*)+1 FROM transactions WHERE substr(number,5,8)=?1",
-            [day],
+            [&day],
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
@@ -142,7 +151,7 @@ pub fn transaction_create(
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
-    get(&c, &id, true)
+    get(c, &id, true)
 }
 #[tauri::command]
 pub fn transaction_get(id: String, state: State<'_, AppDb>) -> Result<Transaction, String> {
@@ -155,12 +164,28 @@ pub fn transactions_list(
     state: State<'_, AppDb>,
 ) -> Result<Vec<Transaction>, String> {
     let c = db::conn(&state)?;
-    let mut q=c.prepare("SELECT id FROM transactions WHERE deleted_at IS NULL AND (?1 IS NULL OR date(created_at)=?1) AND (?2 IS NULL OR date(created_at)<=?2) AND (?3 IS NULL OR status=?3) ORDER BY created_at DESC LIMIT ?4").map_err(|e|e.to_string())?;
+    transactions_list_db(&c, filter)
+}
+pub fn transactions_list_db(
+    c: &rusqlite::Connection,
+    filter: Filter,
+) -> Result<Vec<Transaction>, String> {
+    let from = filter
+        .date_from
+        .as_deref()
+        .map(db::local_day_bounds)
+        .transpose()?;
+    let to = filter
+        .date_to
+        .as_deref()
+        .map(db::local_day_bounds)
+        .transpose()?;
+    let mut q=c.prepare("SELECT id FROM transactions WHERE deleted_at IS NULL AND (?1 IS NULL OR created_at>=?1) AND (?2 IS NULL OR created_at<?2) AND (?3 IS NULL OR status=?3) ORDER BY created_at DESC LIMIT ?4").map_err(|e|e.to_string())?;
     let ids = q
         .query_map(
             rusqlite::params![
-                filter.date_from,
-                filter.date_to,
+                from.as_ref().map(|v| v.0.as_str()),
+                to.as_ref().map(|v| v.1.as_str()),
                 filter.status,
                 filter.limit.unwrap_or(100)
             ],
@@ -169,7 +194,7 @@ pub fn transactions_list(
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    ids.iter().map(|id| get(&c, id, false)).collect()
+    ids.iter().map(|id| get(c, id, false)).collect()
 }
 #[tauri::command]
 pub fn transaction_void(
@@ -178,6 +203,13 @@ pub fn transaction_void(
     state: State<'_, AppDb>,
 ) -> Result<Transaction, String> {
     let mut c = db::conn(&state)?;
+    transaction_void_db(&mut c, id, reason)
+}
+pub fn transaction_void_db(
+    c: &mut rusqlite::Connection,
+    id: String,
+    reason: Option<String>,
+) -> Result<Transaction, String> {
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let status: String = tx
         .query_row(
@@ -225,5 +257,5 @@ pub fn transaction_void(
     )
     .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
-    get(&c, &id, true)
+    get(c, &id, true)
 }

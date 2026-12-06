@@ -30,10 +30,14 @@ pub struct DailyReport {
 #[tauri::command]
 pub fn report_daily(date: String, state: State<'_, AppDb>) -> Result<DailyReport, String> {
     let c = db::conn(&state)?;
-    let (transaction_count,revenue)=c.query_row("SELECT count(*),COALESCE(sum(total),0) FROM transactions WHERE deleted_at IS NULL AND status='selesai' AND date(created_at)=?1",[&date],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
-    let mut q=c.prepare("SELECT payment_method,count(*),sum(total) FROM transactions WHERE deleted_at IS NULL AND status='selesai' AND date(created_at)=?1 GROUP BY payment_method").map_err(|e|e.to_string())?;
+    report_daily_db(&c, &date)
+}
+pub fn report_daily_db(c: &rusqlite::Connection, date: &str) -> Result<DailyReport, String> {
+    let (start, end) = db::local_day_bounds(date)?;
+    let (transaction_count,revenue)=c.query_row("SELECT count(*),COALESCE(sum(total),0) FROM transactions WHERE deleted_at IS NULL AND status='selesai' AND created_at>=?1 AND created_at<?2",rusqlite::params![start, end],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
+    let mut q=c.prepare("SELECT payment_method,count(*),sum(total) FROM transactions WHERE deleted_at IS NULL AND status='selesai' AND created_at>=?1 AND created_at<?2 GROUP BY payment_method").map_err(|e|e.to_string())?;
     let by_payment_method = q
-        .query_map([&date], |r| {
+        .query_map(rusqlite::params![start, end], |r| {
             Ok(Payment {
                 method: r.get(0)?,
                 count: r.get(1)?,
@@ -43,9 +47,9 @@ pub fn report_daily(date: String, state: State<'_, AppDb>) -> Result<DailyReport
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    let mut q=c.prepare("SELECT ti.service_id,ti.name_snapshot,sum(ti.qty),sum(ti.subtotal) FROM transaction_items ti JOIN transactions t ON t.id=ti.transaction_id WHERE ti.deleted_at IS NULL AND t.deleted_at IS NULL AND t.status='selesai' AND date(t.created_at)=?1 GROUP BY ti.service_id,ti.name_snapshot").map_err(|e|e.to_string())?;
+    let mut q=c.prepare("SELECT ti.service_id,ti.name_snapshot,sum(ti.qty),sum(ti.subtotal) FROM transaction_items ti JOIN transactions t ON t.id=ti.transaction_id WHERE ti.deleted_at IS NULL AND t.deleted_at IS NULL AND t.status='selesai' AND t.created_at>=?1 AND t.created_at<?2 GROUP BY ti.service_id,ti.name_snapshot").map_err(|e|e.to_string())?;
     let by_service = q
-        .query_map([&date], |r| {
+        .query_map(rusqlite::params![start, end], |r| {
             Ok(ServiceTotal {
                 service_id: r.get(0)?,
                 name: r.get(1)?,
@@ -76,7 +80,7 @@ pub fn report_daily(date: String, state: State<'_, AppDb>) -> Result<DailyReport
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     Ok(DailyReport {
-        date,
+        date: date.to_string(),
         transaction_count,
         revenue,
         by_payment_method,

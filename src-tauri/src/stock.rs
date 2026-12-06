@@ -70,10 +70,20 @@ pub fn stock_list(state: State<'_, AppDb>) -> Result<Vec<StockItem>, String> {
 #[tauri::command]
 pub fn stock_save(input: StockItemInput, state: State<'_, AppDb>) -> Result<StockItem, String> {
     let c = db::conn(&state)?;
-    let id = input.id.unwrap_or_else(db::id);
+    stock_save_db(&c, input)
+}
+pub fn stock_save_db(c: &rusqlite::Connection, input: StockItemInput) -> Result<StockItem, String> {
     let stamp = db::now();
-    c.execute("INSERT INTO stock_items(id,name,unit,qty,min_qty,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6) ON CONFLICT(id) DO UPDATE SET name=excluded.name,unit=excluded.unit,qty=excluded.qty,min_qty=excluded.min_qty,updated_at=excluded.updated_at",rusqlite::params![id,input.name,input.unit,input.qty,input.min_qty,stamp]).map_err(|e|e.to_string())?;
-    get(&c, &id)
+    if let Some(id) = input.id {
+        c.execute("UPDATE stock_items SET name=?1,unit=?2,min_qty=?3,updated_at=?4 WHERE id=?5 AND deleted_at IS NULL", rusqlite::params![input.name,input.unit,input.min_qty,stamp,id]).map_err(|e|e.to_string())?;
+        return get(c, &id);
+    }
+    let id = db::id();
+    c.execute("INSERT INTO stock_items(id,name,unit,qty,min_qty,created_at,updated_at) VALUES(?1,?2,?3,0,?4,?5,?5)",rusqlite::params![id,input.name,input.unit,input.min_qty,stamp]).map_err(|e|e.to_string())?;
+    if input.qty > 0.0 {
+        movement(c, &id, "in", input.qty, Some("Stok awal"), None)?;
+    }
+    get(c, &id)
 }
 #[tauri::command]
 pub fn stock_delete(id: String, state: State<'_, AppDb>) -> Result<(), String> {
@@ -95,24 +105,40 @@ pub fn movement(
 ) -> Result<(), String> {
     let stamp = db::now();
     if kind == "adjust" {
+        if qty < 0.0 || !qty.is_finite() {
+            return Err("Stok tidak boleh negatif".into());
+        }
+        let current: f64 = c
+            .query_row(
+                "SELECT qty FROM stock_items WHERE id=?1 AND deleted_at IS NULL",
+                [item],
+                |r| r.get(0),
+            )
+            .map_err(|_| "Barang stok tidak ditemukan".to_string())?;
+        let delta = qty - current;
         c.execute(
             "UPDATE stock_items SET qty=?1,updated_at=?2 WHERE id=?3 AND deleted_at IS NULL",
             rusqlite::params![qty, stamp, item],
         )
         .map_err(|e| e.to_string())?;
+        c.execute("INSERT INTO stock_movements(id,stock_item_id,type,qty,note,transaction_id,created_at,updated_at) VALUES(?1,?2,'adjust',?3,?4,?5,?6,?6)", rusqlite::params![db::id(),item,delta,note,trx,stamp]).map_err(|e| e.to_string())?;
+        return Ok(());
     } else {
-        let delta = if kind == "in" {
-            qty
-        } else if kind == "out" {
-            -qty
+        if qty <= 0.0 || !qty.is_finite() {
+            return Err("Jumlah pergerakan stok harus lebih dari nol".into());
+        }
+        match kind {
+            "in" | "out" => {}
+            _ => return Err("Jenis pergerakan stok tidak valid".into()),
+        }
+        let changed = if kind == "out" {
+            c.execute("UPDATE stock_items SET qty=qty-?1,updated_at=?2 WHERE id=?3 AND deleted_at IS NULL AND qty>=?1", rusqlite::params![qty, stamp, item])
         } else {
-            return Err("Jenis pergerakan stok tidak valid".into());
-        };
-        c.execute(
-            "UPDATE stock_items SET qty=qty+?1,updated_at=?2 WHERE id=?3 AND deleted_at IS NULL",
-            rusqlite::params![delta, stamp, item],
-        )
-        .map_err(|e| e.to_string())?;
+            c.execute("UPDATE stock_items SET qty=qty+?1,updated_at=?2 WHERE id=?3 AND deleted_at IS NULL", rusqlite::params![qty, stamp, item])
+        }.map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("Stok tidak cukup atau barang tidak ditemukan".into());
+        }
     }
     c.execute("INSERT INTO stock_movements(id,stock_item_id,type,qty,note,transaction_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",rusqlite::params![db::id(),item,kind,qty,note,trx,stamp]).map_err(|e|e.to_string())?;
     Ok(())
