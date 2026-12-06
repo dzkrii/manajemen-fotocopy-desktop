@@ -2,6 +2,15 @@ use chrono::{Local, Offset, TimeZone, Utc};
 use rusqlite::Connection;
 use uuid::Uuid;
 
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001", include_str!("../migrations/0001_initial.sql")),
+    ("0002", include_str!("../migrations/0002_settings.sql")),
+];
+
+pub fn latest_migration_version() -> &'static str {
+    MIGRATIONS.last().expect("at least one migration").0
+}
+
 pub fn now() -> String {
     Utc::now().to_rfc3339()
 }
@@ -55,24 +64,21 @@ pub fn id() -> String {
 pub fn initialize(c: &Connection) -> Result<(), Error> {
     c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);")?;
-    let applied: bool = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0001')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !applied {
-        c.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
-        c.execute("INSERT INTO schema_migrations VALUES('0001', ?1)", [now()])?;
-    }
-    let applied: bool = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0002')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !applied {
+    for (version, migration) in MIGRATIONS {
+        let applied: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=?1)",
+            [version],
+            |r| r.get(0),
+        )?;
+        if applied {
+            continue;
+        }
         let tx = c.unchecked_transaction()?;
-        tx.execute_batch(include_str!("../migrations/0002_settings.sql"))?;
-        tx.execute("INSERT INTO schema_migrations VALUES('0002', ?1)", [now()])?;
+        tx.execute_batch(migration)?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES(?1, ?2)",
+            rusqlite::params![version, now()],
+        )?;
         tx.commit()?;
     }
     Ok(())
