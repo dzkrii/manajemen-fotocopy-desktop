@@ -1,0 +1,67 @@
+use chrono::Utc;
+use rusqlite::Connection;
+use uuid::Uuid;
+
+pub fn now() -> String {
+    Utc::now().to_rfc3339()
+}
+pub fn id() -> String {
+    Uuid::new_v4().to_string()
+}
+pub fn initialize(c: &Connection) -> Result<(), Error> {
+    c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);")?;
+    let applied: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0001')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !applied {
+        c.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
+        c.execute("INSERT INTO schema_migrations VALUES('0001', ?1)", [now()])?;
+    }
+    Ok(())
+}
+pub fn seed(c: &Connection) -> Result<(), Error> {
+    let n: i64 = c.query_row("SELECT count(*) FROM services", [], |r| r.get(0))?;
+    if n != 0 {
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    let stamp = now();
+    for (name, cat, unit, price) in [
+        ("Fotocopy A4 BW", "fotocopy", "lembar", 300),
+        ("Print warna", "print", "lembar", 1500),
+        ("Jilid", "jilid", "jilid", 5000),
+    ] {
+        tx.execute("INSERT INTO services(id,name,category,unit,price,active,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,1,?6,?6)", rusqlite::params![id(),name,cat,unit,price,stamp])?;
+    }
+    let service: String = tx.query_row(
+        "SELECT id FROM services WHERE name='Fotocopy A4 BW'",
+        [],
+        |r| r.get(0),
+    )?;
+    tx.execute("INSERT INTO service_price_tiers(id,service_id,min_qty,price,created_at,updated_at) VALUES(?1,?2,100,250,?3,?3)", rusqlite::params![id(),service,stamp])?;
+    tx.execute("INSERT INTO stock_items(id,name,unit,qty,min_qty,created_at,updated_at) VALUES(?1,'Kertas A4','rim',10,2,?2,?2)", rusqlite::params![id(),stamp])?;
+    tx.commit()?;
+    Ok(())
+}
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Self(e.to_string())
+    }
+}
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct Error(pub String);
+impl From<Error> for String {
+    fn from(e: Error) -> Self {
+        e.0
+    }
+}
+pub fn conn<'a>(state: &'a crate::AppDb) -> Result<std::sync::MutexGuard<'a, Connection>, String> {
+    state
+        .0
+        .lock()
+        .map_err(|_| "Database sedang sibuk".to_string())
+}
