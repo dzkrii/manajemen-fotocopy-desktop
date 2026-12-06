@@ -1,7 +1,22 @@
-# Tauri + SvelteKit + TypeScript
+# Manajemen Fotocopy
 
-This template should help get you started developing with Tauri, SvelteKit and TypeScript in Vite.
+Aplikasi desktop untuk membantu operasional satu toko fotokopi, dibuat dengan Tauri 2, SvelteKit, TypeScript, dan SQLite.
 
-## Recommended IDE Setup
+## Prasyarat pengembangan
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+- [Bun](https://bun.sh/) dan Rust stable melalui [rustup](https://rustup.rs/).
+- Windows 10/11: Microsoft C++ Build Tools dan WebView2 Runtime untuk menjalankan aplikasi. Installer rilis akan menawarkan pemasangan WebView2 jika belum tersedia.
+- Linux: dependensi Tauri, termasuk `build-essential`, `curl`, `wget`, `file`, `libssl-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libwebkit2gtk-4.1-dev`, dan `patchelf`.
+
+## Perintah
+
+```sh
+bun install --frozen-lockfile
+bun run tauri dev       # pengembangan desktop
+bun run check           # pemeriksaan Svelte dan TypeScript
+bun run build           # build frontend
+cd src-tauri && cargo test
+cd src-tauri && cargo clippy -- -D warnings
+```
+
+Rilis Windows dibangun oleh GitHub Actions di `windows-latest`. Lihat [panduan rilis](docs/RILIS.md) untuk membuat tag, memasang installer, dan mencadangkan data.
