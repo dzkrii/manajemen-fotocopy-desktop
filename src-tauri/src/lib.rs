@@ -1,6 +1,8 @@
+mod backup;
 mod db;
 mod reports;
 mod services;
+mod settings;
 mod stock;
 mod transactions;
 
@@ -361,6 +363,7 @@ mod tests {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -369,6 +372,10 @@ pub fn run() {
             #[cfg(debug_assertions)]
             db::seed(&conn).map_err(std::io::Error::other)?;
             app.manage(AppDb(Mutex::new(conn)));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                backup::startup_auto_backup(handle);
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -384,7 +391,15 @@ pub fn run() {
             transactions::transactions_list,
             transactions::transaction_get,
             transactions::transaction_void,
-            reports::report_daily
+            reports::report_daily,
+            reports::report_range,
+            settings::settings_get,
+            settings::settings_save,
+            backup::backup_export_dialog,
+            backup::backup_import_dialog,
+            backup::backup_auto_list,
+            backup::backup_now,
+            backup::backup_restore
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan aplikasi");
