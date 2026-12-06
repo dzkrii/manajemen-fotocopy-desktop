@@ -111,6 +111,25 @@ fn rotate(dir: &Path, keep: usize) -> Result<(), String> {
     }
     Ok(())
 }
+fn rotate_safety(dir: &Path, keep: usize) -> Result<(), String> {
+    let mut files = fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .filter(|e| {
+            e.path().extension().is_some_and(|x| x == "db")
+                && e.file_name()
+                    .to_string_lossy()
+                    .starts_with("safety-before-import-")
+        })
+        .collect::<Vec<_>>();
+    files.sort_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
+    let remove = files.len().saturating_sub(keep);
+    for e in files.into_iter().take(remove) {
+        fs::remove_file(e.path()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
 fn validate_name(name: &str) -> Result<(), String> {
     if !safe_name(name) || Path::new(name).components().count() != 1 {
         return Err("Nama backup tidak valid".into());
@@ -135,7 +154,7 @@ fn validate_backup(path: &Path) -> Result<(), String> {
             r.get(0)
         })
         .map_err(|_| "Versi migrasi backup tidak valid".to_string())?;
-    if ver.as_deref().unwrap_or("0000") > "0002" {
+    if ver.as_deref().unwrap_or("0000") > db::latest_migration_version() {
         return Err("Versi backup lebih baru daripada aplikasi ini".into());
     }
     Ok(())
@@ -152,11 +171,13 @@ fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<Backu
         let c = Connection::open(&temp).map_err(|e| e.to_string())?;
         db::initialize(&c).map_err(|e| e.to_string())?;
     }
-    let safety = backups_dir(app)?.join(format!("safety-before-import-{}.db", stamp()));
+    let backup_dir = backups_dir(app)?;
+    let safety = backup_dir.join(format!("safety-before-import-{}.db", stamp()));
     {
         let active = db::conn(state)?;
         copy_db(&active, &safety)?;
     }
+    rotate_safety(&backup_dir, 5)?;
     let old = target.with_extension("db.previous");
     if old.exists() {
         fs::remove_file(&old).map_err(|e| e.to_string())?
@@ -325,6 +346,13 @@ mod tests {
         )
         .unwrap();
         copy_db(&source, &exported).unwrap();
+        let latest: String = Connection::open(&exported)
+            .unwrap()
+            .query_row("SELECT max(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(latest, db::latest_migration_version());
         validate_backup(&exported).unwrap();
         let target_path = dir.path().join("target.db");
         let target = Connection::open(&target_path).unwrap();
@@ -345,8 +373,16 @@ mod tests {
         let newer = dir.path().join("newer.db");
         let c = Connection::open(&newer).unwrap();
         db::initialize(&c).unwrap();
-        c.execute("INSERT INTO schema_migrations VALUES('9999','now')", [])
-            .unwrap();
+        let newer_version = format!(
+            "{:0width$}",
+            db::latest_migration_version().parse::<u32>().unwrap() + 1,
+            width = db::latest_migration_version().len()
+        );
+        c.execute(
+            "INSERT INTO schema_migrations VALUES(?1,'now')",
+            [&newer_version],
+        )
+        .unwrap();
         drop(c);
         assert!(validate_backup(&newer).unwrap_err().contains("lebih baru"));
     }
@@ -360,9 +396,30 @@ mod tests {
         for i in 0..15 {
             fs::write(dir.path().join(format!("auto-{i}.db")), b"x").unwrap();
         }
+        for i in 0..6 {
+            fs::write(
+                dir.path().join(format!("safety-before-import-{i}.db")),
+                b"x",
+            )
+            .unwrap();
+        }
         rotate(dir.path(), 14).unwrap();
-        let count = fs::read_dir(dir.path()).unwrap().count();
-        assert_eq!(count, 14);
+        let count_with_prefix = |prefix: &str| {
+            fs::read_dir(dir.path())
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
+                .count()
+        };
+        assert_eq!(count_with_prefix("auto-"), 14);
+        assert_eq!(count_with_prefix("safety-before-import-"), 6);
+        rotate_safety(dir.path(), 5).unwrap();
+        assert_eq!(count_with_prefix("auto-"), 14);
+        assert_eq!(count_with_prefix("safety-before-import-"), 5);
+        fs::write(dir.path().join("auto-extra.db"), b"x").unwrap();
+        rotate(dir.path(), 14).unwrap();
+        assert_eq!(count_with_prefix("auto-"), 14);
+        assert_eq!(count_with_prefix("safety-before-import-"), 5);
     }
 }
 
