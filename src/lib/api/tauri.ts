@@ -1,9 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Api } from "$lib/api/types";
 import type {
+  BackupFile,
+  BackupInfo,
   DailyReport,
+  RangeReport,
   Service,
   ServiceInput,
+  Settings,
+  SettingsInput,
   StockItem,
   StockItemInput,
   StockMoveInput,
@@ -70,5 +75,37 @@ export const tauriApi: Api = {
 
   reportDaily(date: string) {
     return invoke<DailyReport>("report_daily", { date });
+  },
+
+  reportRange(dateFrom: string, dateTo: string) {
+    return invoke<RangeReport>("report_range", { dateFrom, dateTo });
+  },
+
+  settingsGet() {
+    return invoke<Settings>("settings_get");
+  },
+
+  settingsSave(input: SettingsInput) {
+    return invoke<Settings>("settings_save", { input });
+  },
+
+  backupExportDialog() {
+    return invoke<BackupInfo | null>("backup_export_dialog");
+  },
+
+  backupImportDialog() {
+    return invoke<BackupInfo | null>("backup_import_dialog");
+  },
+
+  backupAutoList() {
+    return invoke<BackupFile[]>("backup_auto_list");
+  },
+
+  backupNow() {
+    return invoke<BackupFile>("backup_now");
+  },
+
+  backupRestore(name: string) {
+    return invoke<BackupInfo>("backup_restore", { name });
   },
 };

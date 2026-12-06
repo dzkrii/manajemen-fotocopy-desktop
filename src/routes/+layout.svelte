@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { page } from "$app/state";
   import "$lib/styles/tokens.css";
   import "$lib/styles/global.css";
   import Icon from "$lib/components/Icon.svelte";
   import ToastHost from "$lib/components/ToastHost.svelte";
+  import { settingsStore } from "$lib/stores/settings.svelte";
 
   let { children } = $props();
 
@@ -16,8 +18,17 @@
     { href: "/riwayat", label: "Riwayat Transaksi", icon: "history" as const },
     { href: "/layanan", label: "Layanan & Harga", icon: "services" as const },
     { href: "/stok", label: "Stok", icon: "stock" as const },
-    { href: "/laporan", label: "Laporan Harian", icon: "report" as const },
+    { href: "/laporan", label: "Laporan", icon: "report" as const },
+    { href: "/pengaturan", label: "Pengaturan", icon: "settings" as const },
   ];
+
+  const storeDisplayName = $derived(
+    settingsStore.settings.storeName.trim() || "Toko Fotocopy",
+  );
+
+  onMount(() => {
+    settingsStore.load();
+  });
 
   function isActive(href: string): boolean {
     const pathname = page.url.pathname;
@@ -26,12 +37,16 @@
   }
 </script>
 
+<svelte:head>
+  <title>{storeDisplayName}</title>
+</svelte:head>
+
 <div class="app-shell">
   <aside class="sidebar" aria-label="Navigasi utama">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">FC</div>
       <div class="brand-text">
-        <div class="brand-name">Kasir Fotocopy</div>
+        <div class="brand-name" title={storeDisplayName}>{storeDisplayName}</div>
         <div class="brand-mode">
           {isTauri ? "Lokal SQLite" : "Mode Simulasi (Mock)"}
         </div>
@@ -91,7 +106,7 @@
 
   .brand {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-3);
     padding: var(--space-4);
     border-bottom: 1px solid var(--border);
@@ -113,6 +128,7 @@
   }
 
   .brand-text {
+    flex: 1;
     min-width: 0;
   }
 
@@ -120,7 +136,13 @@
     font-size: var(--text-sm);
     font-weight: 700;
     color: var(--text-primary);
-    line-height: 1.25;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .brand-mode {

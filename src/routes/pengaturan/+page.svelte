@@ -1,0 +1,614 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { api } from "$lib/api";
+  import type { BackupFile, BackupInfo, Settings } from "$lib/types";
+  import {
+    extractErrorMessage,
+    formatBytes,
+    formatDateTime,
+  } from "$lib/utils/format";
+  import { settingsStore } from "$lib/stores/settings.svelte";
+  import { toast } from "$lib/stores/toast.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+
+  // Settings form state
+  let storeName = $state(settingsStore.settings.storeName);
+  let storeAddress = $state(settingsStore.settings.storeAddress);
+  let storePhone = $state(settingsStore.settings.storePhone);
+  let loadingSettings = $state(true);
+  let settingsError = $state<string | null>(null);
+  let formError = $state<string | null>(null);
+  let savingSettings = $state(false);
+
+  // Auto-backups state
+  let backups = $state<BackupFile[]>([]);
+  let loadingBackups = $state(true);
+  let backupsError = $state<string | null>(null);
+
+  // Backup actions state
+  let exporting = $state(false);
+  let backingUpNow = $state(false);
+  let confirmImportOpen = $state(false);
+  let importing = $state(false);
+  let restoreTarget = $state<BackupFile | null>(null);
+  let restoring = $state(false);
+  let lastBackupAction = $state<{ label: string; info: BackupInfo } | null>(null);
+
+  const anyBackupBusy = $derived(
+    exporting || backingUpNow || importing || restoring,
+  );
+
+  function syncFormFromSettings(next: Settings) {
+    storeName = next.storeName;
+    storeAddress = next.storeAddress;
+    storePhone = next.storePhone;
+    formError = null;
+  }
+
+  async function loadSettings() {
+    loadingSettings = true;
+    settingsError = null;
+    try {
+      const next = await settingsStore.refresh();
+      syncFormFromSettings(next);
+    } catch (err) {
+      settingsError = extractErrorMessage(err);
+    } finally {
+      loadingSettings = false;
+    }
+  }
+
+  async function loadBackups() {
+    loadingBackups = true;
+    backupsError = null;
+    try {
+      backups = await api.backupAutoList();
+    } catch (err) {
+      backupsError = extractErrorMessage(err);
+    } finally {
+      loadingBackups = false;
+    }
+  }
+
+  async function reloadAllAfterRestore() {
+    await Promise.all([loadSettings(), loadBackups()]);
+  }
+
+  async function handleSaveSettings(e: SubmitEvent) {
+    e.preventDefault();
+    const trimmedName = storeName.trim();
+    if (!trimmedName) {
+      formError = "Nama toko wajib diisi.";
+      return;
+    }
+
+    formError = null;
+    savingSettings = true;
+    try {
+      const saved = await api.settingsSave({
+        storeName: trimmedName,
+        storeAddress: storeAddress.trim(),
+        storePhone: storePhone.trim(),
+      });
+      settingsStore.set(saved);
+      syncFormFromSettings(saved);
+      toast.success("Pengaturan toko disimpan", saved.storeName);
+    } catch (err) {
+      const msg = extractErrorMessage(err);
+      formError = msg;
+      toast.error("Gagal menyimpan pengaturan", msg);
+    } finally {
+      savingSettings = false;
+    }
+  }
+
+  async function handleExportDialog() {
+    exporting = true;
+    try {
+      const info = await api.backupExportDialog();
+      if (!info) {
+        toast.info("Ekspor cadangan dibatalkan.");
+        return;
+      }
+      lastBackupAction = { label: "Diekspor ke file", info };
+      toast.success(
+        "Cadangan berhasil diekspor",
+        `${info.path} (${formatBytes(info.sizeBytes)})`,
+      );
+    } catch (err) {
+      toast.error("Gagal mengekspor cadangan", extractErrorMessage(err));
+    } finally {
+      exporting = false;
+    }
+  }
+
+  async function handleConfirmImport() {
+    importing = true;
+    try {
+      const info = await api.backupImportDialog();
+      confirmImportOpen = false;
+      if (!info) {
+        toast.info("Pemulihan dari file dibatalkan.");
+        return;
+      }
+      await reloadAllAfterRestore();
+      lastBackupAction = { label: "Dipulihkan dari file", info };
+      toast.success(
+        "Data berhasil dipulihkan dari file",
+        `Cadangan pengaman otomatis telah dibuat. (${formatBytes(info.sizeBytes)})`,
+      );
+    } catch (err) {
+      confirmImportOpen = false;
+      toast.error("Gagal memulihkan dari file", extractErrorMessage(err));
+    } finally {
+      importing = false;
+    }
+  }
+
+  async function handleBackupNow() {
+    backingUpNow = true;
+    try {
+      const created = await api.backupNow();
+      await loadBackups();
+      toast.success(
+        "Cadangan otomatis dibuat",
+        `${created.name} (${formatBytes(created.sizeBytes)})`,
+      );
+    } catch (err) {
+      toast.error("Gagal membuat cadangan", extractErrorMessage(err));
+    } finally {
+      backingUpNow = false;
+    }
+  }
+
+  async function handleConfirmRestore() {
+    if (!restoreTarget) return;
+    const targetName = restoreTarget.name;
+    restoring = true;
+    try {
+      const info = await api.backupRestore(targetName);
+      restoreTarget = null;
+      await reloadAllAfterRestore();
+      lastBackupAction = { label: `Dipulihkan dari ${targetName}`, info };
+      toast.success(
+        "Database berhasil dipulihkan",
+        `Data dikembalikan ke ${targetName}. Cadangan pengaman dibuat otomatis.`,
+      );
+    } catch (err) {
+      restoreTarget = null;
+      toast.error("Gagal memulihkan cadangan", extractErrorMessage(err));
+    } finally {
+      restoring = false;
+    }
+  }
+
+  onMount(() => {
+    loadSettings();
+    loadBackups();
+  });
+</script>
+
+<div class="page-shell">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Pengaturan</h1>
+      <p class="page-subtitle">
+        Kelola identitas toko serta cadangan dan pemulihan database lokal
+      </p>
+    </div>
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm"
+      onclick={reloadAllAfterRestore}
+      disabled={loadingSettings || loadingBackups || anyBackupBusy}
+    >
+      <Icon name="refresh" size={14} />
+      Muat Ulang
+    </button>
+  </header>
+
+  <div class="settings-layout">
+    <!-- Info Toko -->
+    <section class="card section-card" aria-labelledby="store-info-title">
+      <div class="section-head">
+        <div>
+          <h2 id="store-info-title" class="section-title">Info Toko</h2>
+          <p class="section-desc">
+            Ditampilkan pada bilah navigasi dan identitas aplikasi kasir.
+          </p>
+        </div>
+      </div>
+
+      {#if settingsError}
+        <ErrorBanner message={settingsError} onretry={loadSettings} />
+      {:else if loadingSettings}
+        <div class="state-box">Memuat pengaturan toko...</div>
+      {:else}
+        <form class="store-form" onsubmit={handleSaveSettings} novalidate>
+          <label class="field">
+            <span class="field-label">Nama Toko <span class="req" aria-hidden="true">*</span></span>
+            <input
+              type="text"
+              class="input"
+              placeholder="Contoh: Fotocopy Berkah Jaya"
+              bind:value={storeName}
+              disabled={savingSettings || anyBackupBusy}
+              required
+            />
+          </label>
+
+          <label class="field">
+            <span class="field-label">Alamat Toko</span>
+            <textarea
+              class="textarea"
+              rows={3}
+              placeholder="Contoh: Jl. Ahmad Yani No. 45, Bandung"
+              bind:value={storeAddress}
+              disabled={savingSettings || anyBackupBusy}
+            ></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Telepon / WhatsApp</span>
+            <input
+              type="tel"
+              class="input"
+              placeholder="Contoh: 0812-3456-7890"
+              bind:value={storePhone}
+              disabled={savingSettings || anyBackupBusy}
+            />
+          </label>
+
+          {#if formError}
+            <p class="inline-error wrap-anywhere" role="alert">{formError}</p>
+          {/if}
+
+          <div class="form-actions">
+            <button
+              type="submit"
+              class="btn btn-primary"
+              disabled={savingSettings || anyBackupBusy}
+            >
+              <Icon name="check" size={16} />
+              {savingSettings ? "Menyimpan..." : "Simpan Info Toko"}
+            </button>
+          </div>
+        </form>
+      {/if}
+    </section>
+
+    <!-- Backup & Pulihkan -->
+    <div class="backup-column">
+      <section class="card section-card" aria-labelledby="backup-file-title">
+        <div class="section-head">
+          <div>
+            <h2 id="backup-file-title" class="section-title">Backup &amp; Pulihkan File</h2>
+            <p class="section-desc">
+              Simpan salinan database SQLite ke lokasi pilihan Anda atau pulihkan dari file cadangan.
+            </p>
+          </div>
+        </div>
+
+        <div class="file-actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            onclick={handleExportDialog}
+            disabled={anyBackupBusy}
+          >
+            <Icon name="download" size={16} />
+            {exporting ? "Menyimpan..." : "Simpan cadangan ke file…"}
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-danger-outline"
+            onclick={() => (confirmImportOpen = true)}
+            disabled={anyBackupBusy}
+          >
+            <Icon name="upload" size={16} />
+            {importing ? "Memulihkan..." : "Pulihkan dari file…"}
+          </button>
+        </div>
+
+        <p class="safety-note">
+          Saat memulihkan dari file, seluruh data saat ini akan diganti dan sistem otomatis membuat
+          cadangan pengaman terlebih dahulu.
+        </p>
+
+        {#if lastBackupAction}
+          <div class="last-action-box" role="status">
+            <div class="last-action-title">{lastBackupAction.label}</div>
+            <div class="last-action-path mono wrap-anywhere">{lastBackupAction.info.path}</div>
+            <div class="last-action-meta tabular">
+              {formatBytes(lastBackupAction.info.sizeBytes)} • {formatDateTime(lastBackupAction.info.createdAt)}
+            </div>
+          </div>
+        {/if}
+      </section>
+
+      <section class="card section-card" aria-labelledby="auto-backup-title">
+        <div class="section-head">
+          <div class="head-text">
+            <div class="title-row">
+              <h2 id="auto-backup-title" class="section-title">Cadangan Otomatis</h2>
+              <span class="badge badge-neutral tabular">{backups.length}</span>
+            </div>
+            <p class="section-desc">
+              Aplikasi menyimpan hingga 14 cadangan otomatis terbaru di folder data lokal.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            onclick={handleBackupNow}
+            disabled={anyBackupBusy || loadingBackups}
+          >
+            <Icon name="database" size={14} />
+            {backingUpNow ? "Mencadangkan..." : "Cadangkan sekarang"}
+          </button>
+        </div>
+
+        {#if backupsError}
+          <ErrorBanner message={backupsError} onretry={loadBackups} />
+        {:else if loadingBackups}
+          <div class="state-box">Memuat daftar cadangan otomatis...</div>
+        {:else if backups.length === 0}
+          <EmptyState
+            title="Belum ada cadangan otomatis"
+            description="Klik 'Cadangkan sekarang' untuk membuat salinan database lokal pertama Anda."
+          >
+            {#snippet action()}
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onclick={handleBackupNow}
+                disabled={anyBackupBusy}
+              >
+                <Icon name="database" size={14} />
+                Cadangkan sekarang
+              </button>
+            {/snippet}
+          </EmptyState>
+        {:else}
+          <div class="table-wrap backup-table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Nama File</th>
+                  <th>Waktu Dibuat</th>
+                  <th class="num-col">Ukuran</th>
+                  <th class="action-col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each backups as backup, i (`${backup.name}:${i}`)}
+                  <tr>
+                    <td class="name-cell">
+                      <span class="mono backup-name wrap-anywhere" title={backup.name}>
+                        {backup.name}
+                      </span>
+                    </td>
+                    <td class="time-cell tabular">{formatDateTime(backup.createdAt)}</td>
+                    <td class="num-col">{formatBytes(backup.sizeBytes)}</td>
+                    <td class="action-col">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        onclick={() => (restoreTarget = backup)}
+                        disabled={anyBackupBusy}
+                      >
+                        Pulihkan
+                      </button>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </section>
+    </div>
+  </div>
+</div>
+
+<ConfirmDialog
+  open={confirmImportOpen}
+  title="Pulihkan Data dari File?"
+  message="Seluruh data transaksi, layanan, stok, dan pengaturan saat ini akan diganti dengan data dari file cadangan yang dipilih. Sistem akan membuat cadangan pengaman dari database saat ini secara otomatis sebelum menimpa data."
+  confirmLabel="Pilih File & Pulihkan"
+  danger={true}
+  busy={importing}
+  onconfirm={handleConfirmImport}
+  oncancel={() => {
+    if (!importing) confirmImportOpen = false;
+  }}
+/>
+
+<ConfirmDialog
+  open={restoreTarget !== null}
+  title="Pulihkan dari Cadangan Otomatis?"
+  message={restoreTarget
+    ? `Seluruh data saat ini akan diganti dengan cadangan "${restoreTarget.name}" (${formatDateTime(restoreTarget.createdAt)}). Cadangan pengaman dari data saat ini akan dibuat otomatis sebelum pemulihan.`
+    : ""}
+  confirmLabel="Ya, Pulihkan Data"
+  danger={true}
+  busy={restoring}
+  onconfirm={handleConfirmRestore}
+  oncancel={() => {
+    if (!restoring) restoreTarget = null;
+  }}
+/>
+
+<style>
+  .settings-layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .backup-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .section-card {
+    padding: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .head-text {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .section-title {
+    font-size: var(--text-base);
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .section-desc {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    margin-top: 3px;
+    line-height: 1.45;
+  }
+
+  .store-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .req {
+    color: var(--danger);
+  }
+
+  .inline-error {
+    font-size: var(--text-xs);
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .form-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: var(--space-1);
+  }
+
+  .file-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .safety-note {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  .last-action-box {
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--success-soft);
+    border: 1px solid var(--success-border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .last-action-title {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--success);
+  }
+
+  .last-action-path {
+    font-size: var(--text-xs);
+    color: var(--text-primary);
+  }
+
+  .last-action-meta {
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .state-box {
+    padding: var(--space-6);
+    text-align: center;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .backup-table-wrap {
+    max-height: 460px;
+    overflow: auto;
+  }
+
+  .name-cell {
+    min-width: 180px;
+    max-width: 340px;
+  }
+
+  .backup-name {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .time-cell {
+    white-space: nowrap;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .action-col {
+    text-align: right;
+    white-space: nowrap;
+    width: 1%;
+  }
+
+  @media (max-width: 980px) {
+    .settings-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .section-card {
+      padding: var(--space-4);
+    }
+
+    .file-actions :global(.btn) {
+      white-space: normal;
+      text-align: center;
+      width: 100%;
+    }
+  }
+</style>

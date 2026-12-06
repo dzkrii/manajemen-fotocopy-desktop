@@ -64,6 +64,106 @@ export function toLocalDateISO(isoString: string): string {
   return todayLocalISO(date);
 }
 
+/**
+ * Parse a strict YYYY-MM-DD string into a local Date, rejecting invalid calendar dates like 2026-02-30.
+ */
+export function parseLocalYmd(ymd: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const [y, m, d] = ymd.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  if (
+    date.getFullYear() !== y ||
+    date.getMonth() !== m - 1 ||
+    date.getDate() !== d
+  ) {
+    return null;
+  }
+  return date;
+}
+
+/**
+ * Inclusive calendar days between two YYYY-MM-DD dates (returns <= 0 if dateFrom > dateTo, or NaN if invalid).
+ */
+export function diffDaysInclusive(dateFrom: string, dateTo: string): number {
+  const start = parseLocalYmd(dateFrom);
+  const end = parseLocalYmd(dateTo);
+  if (!start || !end) return Number.NaN;
+  const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+  return Math.round((endUtc - startUtc) / 86_400_000) + 1;
+}
+
+/**
+ * Enumerate every YYYY-MM-DD date from dateFrom to dateTo inclusive.
+ */
+export function eachDateInRange(dateFrom: string, dateTo: string): string[] {
+  const start = parseLocalYmd(dateFrom);
+  const end = parseLocalYmd(dateTo);
+  if (!start || !end || start.getTime() > end.getTime()) return [];
+
+  const dates: string[] = [];
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  while (cursor.getTime() <= end.getTime()) {
+    dates.push(todayLocalISO(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return dates;
+}
+
+/**
+ * Returns local YYYY-MM-DD bounds for current month (offset 0) or previous months (e.g., -1).
+ */
+export function monthRangeLocalISO(monthsOffset = 0, baseDate: Date = new Date()): {
+  dateFrom: string;
+  dateTo: string;
+} {
+  const year = baseDate.getFullYear();
+  const month = baseDate.getMonth() + monthsOffset;
+  const start = new Date(year, month, 1);
+  const end =
+    monthsOffset === 0
+      ? new Date(year, baseDate.getMonth(), baseDate.getDate())
+      : new Date(year, month + 1, 0);
+  return {
+    dateFrom: todayLocalISO(start),
+    dateTo: todayLocalISO(end),
+  };
+}
+
+export function formatRupiahCompact(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return "Rp 0";
+  }
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? "-" : "";
+  const fmt = (val: number) =>
+    new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(val);
+
+  if (abs >= 1_000_000_000_000) return `${sign}Rp ${fmt(abs / 1_000_000_000_000)} T`;
+  if (abs >= 1_000_000_000) return `${sign}Rp ${fmt(abs / 1_000_000_000)} M`;
+  if (abs >= 1_000_000) return `${sign}Rp ${fmt(abs / 1_000_000)} jt`;
+  if (abs >= 1_000) return `${sign}Rp ${fmt(abs / 1_000)} rb`;
+  return `${sign}Rp ${Math.round(abs)}`;
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) {
+    return "0 B";
+  }
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return `${new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: value >= 100 ? 0 : 1,
+  }).format(value)} ${units[idx]}`;
+}
+
 const dateShortFormatter = new Intl.DateTimeFormat("id-ID", {
   day: "numeric",
   month: "short",
