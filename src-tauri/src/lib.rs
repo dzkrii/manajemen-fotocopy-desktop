@@ -197,8 +197,9 @@ mod tests {
         let near_midnight = chrono::DateTime::parse_from_rfc3339("2026-01-01T18:30:00Z")
             .unwrap()
             .to_utc();
-        assert_eq!(db::local_date_at(near_midnight), "2026-01-02");
-        let (start, end) = db::local_day_bounds("2026-01-02").unwrap();
+        let offset7 = chrono::FixedOffset::east_opt(7 * 3600).unwrap();
+        assert_eq!(db::local_date_at(near_midnight, offset7), "2026-01-02");
+        let (start, end) = db::local_day_bounds_at("2026-01-02", offset7).unwrap();
         assert!("2026-01-01T18:30:00+00:00" >= start.as_str());
         assert!("2026-01-01T18:30:00+00:00" < end.as_str());
         c.execute(
@@ -247,6 +248,14 @@ mod tests {
                 .transaction_count,
             1
         );
+        let different_edge = chrono::DateTime::parse_from_rfc3339("2026-01-01T16:30:00Z")
+            .unwrap()
+            .to_utc();
+        let offset8 = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        assert_eq!(db::local_date_at(different_edge, offset7), "2026-01-01");
+        assert_eq!(db::local_date_at(different_edge, offset8), "2026-01-02");
+        let (start_utc8, _) = db::local_day_bounds_at("2026-01-02", offset8).unwrap();
+        assert_eq!(start_utc8, "2026-01-01T16:00:00+00:00");
     }
     #[test]
     fn stock_adjust_is_absolute_and_out_cannot_make_negative_stock() {

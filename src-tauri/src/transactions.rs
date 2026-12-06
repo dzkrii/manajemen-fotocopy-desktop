@@ -98,7 +98,7 @@ pub fn transaction_create_db(
     let id = db::id();
     let stamp = db::now();
     let day = chrono::DateTime::parse_from_rfc3339(&stamp)
-        .map(|value| db::local_date_at(value.to_utc()))
+        .map(|value| db::local_date_for(value.to_utc()))
         .unwrap_or_else(|_| db::local_date())
         .replace('-', "");
     let seq: i64 = tx

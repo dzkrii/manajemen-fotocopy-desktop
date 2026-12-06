@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::{Local, Offset, TimeZone, Utc};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -6,17 +6,33 @@ pub fn now() -> String {
     Utc::now().to_rfc3339()
 }
 pub fn local_date() -> String {
-    local_date_at(Utc::now())
+    Local::now().format("%Y-%m-%d").to_string()
 }
-pub fn local_date_at(value: chrono::DateTime<Utc>) -> String {
-    (value + chrono::Duration::hours(7))
-        .format("%Y-%m-%d")
-        .to_string()
+pub fn local_date_at(value: chrono::DateTime<Utc>, offset: chrono::FixedOffset) -> String {
+    value.with_timezone(&offset).format("%Y-%m-%d").to_string()
+}
+pub fn local_date_for(value: chrono::DateTime<Utc>) -> String {
+    let offset = value.with_timezone(&Local).offset().fix();
+    local_date_at(value, offset)
 }
 pub fn local_day_bounds(date: &str) -> Result<(String, String), String> {
     let parsed = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
         .map_err(|_| "Format tanggal harus YYYY-MM-DD".to_string())?;
-    let offset = chrono::FixedOffset::east_opt(7 * 3600).expect("offset valid");
+    let local_midnight = parsed.and_hms_opt(0, 0, 0).expect("midnight valid");
+    let offset = Local
+        .from_local_datetime(&local_midnight)
+        .earliest()
+        .ok_or_else(|| "Zona waktu lokal tidak valid untuk tanggal ini".to_string())?
+        .offset()
+        .fix();
+    local_day_bounds_at(date, offset)
+}
+pub fn local_day_bounds_at(
+    date: &str,
+    offset: chrono::FixedOffset,
+) -> Result<(String, String), String> {
+    let parsed = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map_err(|_| "Format tanggal harus YYYY-MM-DD".to_string())?;
     let start = parsed
         .and_hms_opt(0, 0, 0)
         .expect("midnight valid")
