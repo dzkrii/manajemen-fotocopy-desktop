@@ -452,4 +452,177 @@ describe("api (mock contract)", () => {
       expect(nextDay3.number).toBe("TRX-20261207-0003");
     });
   });
+
+  describe("settings (Phase 2)", () => {
+    it("returns default store name 'Toko Fotocopy' from settingsGet", async () => {
+      const api = await loadFreshApi();
+      const settings = await api.settingsGet();
+      expect(settings).toEqual({
+        storeName: "Toko Fotocopy",
+        storeAddress: "",
+        storePhone: "",
+      });
+    });
+
+    it("rejects empty storeName in settingsSave and persists valid updates", async () => {
+      const api = await loadFreshApi();
+
+      await expect(
+        api.settingsSave({
+          storeName: "   ",
+          storeAddress: "Jl. Merdeka 1",
+          storePhone: "08123456789",
+        }),
+      ).rejects.toThrow("Nama toko wajib diisi.");
+
+      expect((await api.settingsGet()).storeName).toBe("Toko Fotocopy");
+
+      const saved = await api.settingsSave({
+        storeName: "  Fotocopy Jaya Abadi  ",
+        storeAddress: "  Jl. Sudirman No. 10  ",
+        storePhone: "  0812-0000-1111  ",
+      });
+      expect(saved).toEqual({
+        storeName: "Fotocopy Jaya Abadi",
+        storeAddress: "Jl. Sudirman No. 10",
+        storePhone: "0812-0000-1111",
+      });
+      expect(await api.settingsGet()).toEqual(saved);
+    });
+  });
+
+  describe("reportRange (Phase 2)", () => {
+    it("fills every day in range including empty days and excludes voided transactions", async () => {
+      const api = await loadFreshApi();
+
+      // Create an extra transaction on 2026-12-07 and void seeded trx-seed-2 on 2026-12-06
+      vi.setSystemTime(new Date(2026, 11, 7, 10, 0, 0));
+      const dec7Trx = await api.transactionCreate({
+        paymentMethod: "tunai",
+        paid: 20000,
+        items: [{ serviceId: "srv-jasa-edit", qty: 2 }], // 20000
+      });
+      await api.transactionVoid("trx-seed-2", "Salah input");
+
+      // Also create & void a transaction on 2026-12-08 so 2026-12-08 must appear as 0
+      vi.setSystemTime(new Date(2026, 11, 8, 10, 0, 0));
+      const dec8Voided = await api.transactionCreate({
+        paymentMethod: "qris",
+        paid: 10000,
+        items: [{ serviceId: "srv-jasa-edit", qty: 1 }],
+      });
+      await api.transactionVoid(dec8Voided.id, "Batal");
+
+      const report = await api.reportRange("2026-12-04", "2026-12-08");
+      expect(report.dateFrom).toBe("2026-12-04");
+      expect(report.dateTo).toBe("2026-12-08");
+
+      // 2026-12-04: 0
+      // 2026-12-05: trx-seed-3 (18000 transfer)
+      // 2026-12-06: trx-seed-1 (37500 tunai), trx-seed-2 voided
+      // 2026-12-07: dec7Trx (20000 tunai)
+      // 2026-12-08: dec8Voided voided -> 0
+      expect(report.byDay).toEqual([
+        { date: "2026-12-04", count: 0, total: 0 },
+        { date: "2026-12-05", count: 1, total: 18000 },
+        { date: "2026-12-06", count: 1, total: 37500 },
+        { date: "2026-12-07", count: 1, total: 20000 },
+        { date: "2026-12-08", count: 0, total: 0 },
+      ]);
+      expect(dec7Trx.total).toBe(20000);
+
+      // Consistency across totals, byDay, byPaymentMethod, and byService
+      const dayTotal = report.byDay.reduce((sum, d) => sum + d.total, 0);
+      const dayCount = report.byDay.reduce((sum, d) => sum + d.count, 0);
+      const pmTotal = report.byPaymentMethod.reduce((sum, p) => sum + p.total, 0);
+      const pmCount = report.byPaymentMethod.reduce((sum, p) => sum + p.count, 0);
+      const srvTotal = report.byService.reduce((sum, s) => sum + s.total, 0);
+
+      expect(report.transactionCount).toBe(3);
+      expect(report.revenue).toBe(75500);
+      expect(dayTotal).toBe(report.revenue);
+      expect(dayCount).toBe(report.transactionCount);
+      expect(pmTotal).toBe(report.revenue);
+      expect(pmCount).toBe(report.transactionCount);
+      expect(srvTotal).toBe(report.revenue);
+    });
+
+    it("rejects inverted ranges, invalid dates, and ranges exceeding 366 days", async () => {
+      const api = await loadFreshApi();
+
+      await expect(api.reportRange("2026-12-10", "2026-12-06")).rejects.toThrow(
+        "Tanggal mulai harus sebelum atau sama dengan tanggal akhir.",
+      );
+      await expect(api.reportRange("2026-02-30", "2026-03-01")).rejects.toThrow(
+        "Format tanggal tidak valid",
+      );
+      await expect(api.reportRange("2026-01-01", "2027-01-02")).rejects.toThrow(
+        "Rentang tanggal maksimal 366 hari.",
+      );
+
+      // Boundary: exactly 366 days inclusive succeeds
+      const maxRange = await api.reportRange("2026-01-01", "2027-01-01");
+      expect(maxRange.byDay).toHaveLength(366);
+    });
+  });
+
+  describe("backup (Phase 2)", () => {
+    it("caps backupAutoList at 14 entries and generates unique names on rapid backupNow calls", async () => {
+      const api = await loadFreshApi();
+      const initial = await api.backupAutoList();
+      expect(initial).toHaveLength(3);
+
+      // Create 15 backups in rapid succession at the exact same timestamp
+      const createdNames: string[] = [];
+      for (let i = 0; i < 15; i++) {
+        const entry = await api.backupNow();
+        createdNames.push(entry.name);
+      }
+
+      // First 15 rapid names must all be distinct
+      expect(new Set(createdNames).size).toBe(15);
+
+      const list = await api.backupAutoList();
+      expect(list).toHaveLength(14);
+      expect(new Set(list.map((b) => b.name)).size).toBe(14);
+    });
+
+    it("rejects backupRestore for missing or invalid backup names and restores valid snapshots", async () => {
+      const api = await loadFreshApi();
+
+      await expect(api.backupRestore("tidak-ada.db")).rejects.toThrow(
+        'File cadangan "tidak-ada.db" tidak ditemukan.',
+      );
+      await expect(api.backupRestore("../rahasia.db")).rejects.toThrow(
+        "Nama file cadangan tidak valid.",
+      );
+      await expect(api.backupRestore("")).rejects.toThrow("Nama file cadangan tidak valid.");
+
+      await api.settingsSave({
+        storeName: "Toko Lama",
+        storeAddress: "Jl. Lama",
+        storePhone: "08111",
+      });
+      const snapshot = await api.backupNow();
+
+      await api.settingsSave({
+        storeName: "Toko Baru",
+        storeAddress: "Jl. Baru",
+        storePhone: "08222",
+      });
+      expect((await api.settingsGet()).storeName).toBe("Toko Baru");
+
+      vi.setSystemTime(new Date(2026, 11, 6, 12, 5, 0));
+      const info = await api.backupRestore(snapshot.name);
+      expect(info.path).toContain(snapshot.name);
+      expect(await api.settingsGet()).toEqual({
+        storeName: "Toko Lama",
+        storeAddress: "Jl. Lama",
+        storePhone: "08111",
+      });
+
+      const list = await api.backupAutoList();
+      expect(list.some((b) => b.name.startsWith("safety-before-restore-"))).toBe(true);
+    });
+  });
 });
