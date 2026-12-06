@@ -136,8 +136,8 @@
       itemFormError = "Satuan barang wajib diisi.";
       return;
     }
-    if (!Number.isFinite(itemQty) || itemQty < 0) {
-      itemFormError = "Jumlah stok tidak boleh negatif.";
+    if (!editingId && (!Number.isFinite(itemQty) || itemQty < 0)) {
+      itemFormError = "Jumlah stok awal tidak boleh negatif.";
       return;
     }
     if (!Number.isFinite(itemMinQty) || itemMinQty < 0) {
@@ -438,7 +438,7 @@
                   {:else if mov.type === "out"}
                     -{formatQty(mov.qty)}
                   {:else}
-                    = {formatQty(mov.qty)}
+                    {mov.qty > 0 ? `+${formatQty(mov.qty)}` : formatQty(mov.qty)}
                   {/if}
                   {#if stk}
                     {stk.unit}
@@ -493,7 +493,8 @@
           step="any"
           class="input tabular"
           bind:value={itemQty}
-          required
+          disabled={Boolean(editingId)}
+          required={!editingId}
         />
       </label>
 
@@ -509,6 +510,13 @@
         />
       </label>
     </div>
+
+    {#if editingId}
+      <p class="field-hint">
+        Perubahan jumlah stok item yang sudah ada hanya dapat dilakukan melalui tombol
+        <strong>Masuk</strong> atau <strong>Koreksi</strong>.
+      </p>
+    {/if}
 
     {#if itemFormError}
       <ErrorBanner message={itemFormError} />
@@ -601,11 +609,18 @@
       </label>
 
       {#if movePreviewQty !== null}
+        {@const adjustDelta = Math.round((movePreviewQty - moveTarget.qty) * 10000) / 10000}
         <div class="preview-line tabular">
           Stok setelah simpan:
           <strong class={movePreviewQty < 0 ? "text-danger" : ""}>
             {formatQty(movePreviewQty)} {moveTarget.unit}
           </strong>
+          {#if moveType === "adjust"}
+            <span>
+              (selisih: {adjustDelta > 0 ? `+${formatQty(adjustDelta)}` : formatQty(adjustDelta)}
+              {moveTarget.unit})
+            </span>
+          {/if}
         </div>
       {/if}
 
@@ -826,6 +841,16 @@
   .preview-line {
     font-size: var(--text-xs);
     color: var(--text-secondary);
+  }
+
+  .field-hint {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    line-height: 1.45;
   }
 
   @media (max-width: 560px) {

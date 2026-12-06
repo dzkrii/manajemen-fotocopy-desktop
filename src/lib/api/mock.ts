@@ -15,7 +15,12 @@ import type {
   TransactionItem,
   TransactionsFilter,
 } from "$lib/types";
-import { resolveEffectiveUnitPrice, toLocalDateISO, todayLocalISO } from "$lib/utils/format";
+import {
+  formatQty,
+  resolveEffectiveUnitPrice,
+  toLocalDateISO,
+  todayLocalISO,
+} from "$lib/utils/format";
 
 function uuid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -671,28 +676,29 @@ export const mockApi: Api = {
     const unit = input.unit.trim();
     if (!name) throw new Error("Nama barang stok wajib diisi.");
     if (!unit) throw new Error("Satuan stok wajib diisi.");
-    if (!Number.isFinite(input.qty) || input.qty < 0) {
-      throw new Error("Jumlah stok tidak boleh negatif.");
-    }
     if (!Number.isFinite(input.minQty) || input.minQty < 0) {
       throw new Error("Batas minimum stok tidak boleh negatif.");
     }
 
     const now = nowIso();
-    const qty = roundQty(input.qty);
     const minQty = roundQty(input.minQty);
 
     if (input.id) {
+      // Pada item yang sudah ada, qty diabaikan; perubahan stok hanya lewat stock_move.
       const existing = findActiveStockItem(input.id);
       existing.name = name;
       existing.unit = unit;
-      existing.qty = qty;
       existing.minQty = minQty;
-      existing.isLow = qty <= minQty;
+      existing.isLow = existing.qty <= minQty;
       existing.updatedAt = now;
       return clone(existing);
     }
 
+    if (!Number.isFinite(input.qty) || input.qty < 0) {
+      throw new Error("Jumlah stok awal tidak boleh negatif.");
+    }
+
+    const qty = roundQty(input.qty);
     const created: StockItem = {
       id: uuid(),
       name,
@@ -711,7 +717,7 @@ export const mockApi: Api = {
         stockItemId: created.id,
         type: "in",
         qty,
-        note: "Stok awal item baru",
+        note: "Stok awal",
         transactionId: null,
         createdAt: now,
         updatedAt: now,
@@ -736,19 +742,25 @@ export const mockApi: Api = {
 
     const now = nowIso();
     let newQty = item.qty;
+    let movementQty = roundQty(input.qty);
 
     if (input.type === "in") {
       if (input.qty <= 0) throw new Error("Jumlah barang masuk harus lebih dari 0.");
-      newQty = roundQty(item.qty + input.qty);
+      movementQty = roundQty(input.qty);
+      newQty = roundQty(item.qty + movementQty);
     } else if (input.type === "out") {
       if (input.qty <= 0) throw new Error("Jumlah barang keluar harus lebih dari 0.");
-      if (item.qty - input.qty < 0) {
-        throw new Error(`Stok "${item.name}" tidak mencukupi.`);
+      movementQty = roundQty(input.qty);
+      if (roundQty(item.qty - movementQty) < 0) {
+        throw new Error(
+          `Stok "${item.name}" tidak mencukupi (tersedia ${formatQty(item.qty)} ${item.unit}, diminta ${formatQty(movementQty)} ${item.unit}).`,
+        );
       }
-      newQty = roundQty(item.qty - input.qty);
+      newQty = roundQty(item.qty - movementQty);
     } else if (input.type === "adjust") {
-      if (input.qty < 0) throw new Error("Jumlah koreksi stok tidak boleh negatif.");
+      if (input.qty < 0) throw new Error("Stok fisik baru tidak boleh negatif.");
       newQty = roundQty(input.qty);
+      movementQty = roundQty(newQty - item.qty);
     }
 
     item.qty = newQty;
@@ -759,7 +771,7 @@ export const mockApi: Api = {
       id: uuid(),
       stockItemId: item.id,
       type: input.type,
-      qty: roundQty(input.qty),
+      qty: movementQty,
       note: input.note?.trim() ? input.note.trim() : null,
       transactionId: null,
       createdAt: now,
@@ -841,10 +853,29 @@ export const mockApi: Api = {
       throw new Error("Nominal pembayaran kurang dari total transaksi.");
     }
 
-    // Apply stock deductions
+    // Validate aggregated stock availability before mutating (stock cannot go negative)
+    const aggregatedDeductions = new Map<string, { stockItem: StockItem; amount: number }>();
     for (const { stockItem, amount } of stockDeductions) {
       if (amount <= 0) continue;
-      stockItem.qty = roundQty(Math.max(0, stockItem.qty - amount));
+      const existing = aggregatedDeductions.get(stockItem.id);
+      if (existing) {
+        existing.amount = roundQty(existing.amount + amount);
+      } else {
+        aggregatedDeductions.set(stockItem.id, { stockItem, amount });
+      }
+    }
+
+    for (const { stockItem, amount } of aggregatedDeductions.values()) {
+      if (roundQty(stockItem.qty - amount) < 0) {
+        throw new Error(
+          `Stok "${stockItem.name}" tidak mencukupi (tersedia ${formatQty(stockItem.qty)} ${stockItem.unit}, dibutuhkan ${formatQty(amount)} ${stockItem.unit}).`,
+        );
+      }
+    }
+
+    // Apply stock deductions
+    for (const { stockItem, amount } of aggregatedDeductions.values()) {
+      stockItem.qty = roundQty(stockItem.qty - amount);
       stockItem.isLow = stockItem.qty <= stockItem.minQty;
       stockItem.updatedAt = now;
 

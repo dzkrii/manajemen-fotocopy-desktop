@@ -604,7 +604,7 @@
       </div>
 
       {#if submitError}
-        <div class="inline-error" role="alert">{submitError}</div>
+        <ErrorBanner message={submitError} />
       {/if}
 
       <button
@@ -1129,16 +1129,6 @@
   .change-label-short,
   .change-val-short {
     color: var(--danger);
-  }
-
-  .inline-error {
-    padding: 8px 10px;
-    border-radius: var(--radius-md);
-    background: var(--danger-soft);
-    border: 1px solid var(--danger-border);
-    color: var(--danger);
-    font-size: var(--text-xs);
-    font-weight: 600;
   }
 
   .checkout-btn {
