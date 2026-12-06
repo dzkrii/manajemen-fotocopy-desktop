@@ -10,6 +10,7 @@ import {
   formatTime,
   movementTypeLabel,
   offsetLocalISO,
+  parseLocalYmd,
   paymentMethodLabel,
   resolveEffectiveUnitPrice,
   statusLabel,
@@ -70,11 +71,11 @@ describe("formatRupiah", () => {
     }
   });
 
-  // Bug nyata di formatRupiah: Math.round(-0.1) menghasilkan -0, lalu `-0 < 0` bernilai false,
-  // sehingga Intl.NumberFormat("id-ID").format(-0) mengembalikan "-0" -> output menjadi "Rp -0".
-  it.fails("should normalize negative zero to Rp 0", () => {
+  it("normalizes negative zero and near-zero negative decimals to Rp 0", () => {
     expect(formatRupiah(-0)).toBe("Rp 0");
     expect(formatRupiah(-0.1)).toBe("Rp 0");
+    expect(formatRupiah(-0.5)).toBe("Rp 0");
+    expect(formatRupiah(-0.6)).toBe("-Rp 1");
   });
 });
 
@@ -127,8 +128,59 @@ describe("Indonesian date and local ISO helpers", () => {
     expect(formatDateTime(localIso)).toMatch(/^\d{1,2} [A-Za-z]+ \d{4}, \d{2}\.\d{2}$/);
   });
 
-  it("returns '-' for empty or invalid date inputs", () => {
-    for (const bad of ["", "invalid-date"]) {
+  it("validates strict YYYY-MM-DD calendar dates via parseLocalYmd", () => {
+    const valid = parseLocalYmd("2026-12-06");
+    expect(valid).not.toBeNull();
+    expect(valid?.getFullYear()).toBe(2026);
+    expect(valid?.getMonth()).toBe(11);
+    expect(valid?.getDate()).toBe(6);
+
+    // Leap year Feb 29 (2024 & 2000 valid; 2026 & 1900 invalid)
+    expect(parseLocalYmd("2024-02-29")).not.toBeNull();
+    expect(parseLocalYmd("2000-02-29")).not.toBeNull();
+    expect(parseLocalYmd("2026-02-29")).toBeNull();
+    expect(parseLocalYmd("1900-02-29")).toBeNull();
+
+    // Out-of-range month/day, Feb 30, and wrong formats
+    for (const invalid of [
+      "2026-99-99",
+      "2026-13-01",
+      "2026-00-10",
+      "2026-01-32",
+      "2026-01-00",
+      "2026-04-31",
+      "2026-02-30",
+      "2024-02-30",
+      "",
+      "invalid-date",
+      "06-12-2026",
+      "2026/12/06",
+      "2026-2-6",
+      "2026-12-06T12:00:00Z",
+    ]) {
+      expect(parseLocalYmd(invalid)).toBeNull();
+    }
+  });
+
+  it("handles leap year Feb 29 and rejects invalid calendar dates or formats in formatters", () => {
+    expect(formatDateShort("2024-02-29")).toBe("29 Feb 2024");
+    expect(formatDateLong("2024-02-29")).toBe("Kamis, 29 Februari 2024");
+
+    for (const bad of [
+      "",
+      "invalid-date",
+      "31-12-2026",
+      "2026/13/40",
+      "2026-13-45T00:00:00Z",
+      "2026-99-99",
+      "2026-13-01",
+      "2026-00-10",
+      "2026-01-32",
+      "2026-01-00",
+      "2026-02-30",
+      "2026-02-29",
+      "1900-02-29",
+    ]) {
       expect(formatDateShort(bad)).toBe("-");
       expect(formatDateLong(bad)).toBe("-");
       expect(formatTime(bad)).toBe("-");

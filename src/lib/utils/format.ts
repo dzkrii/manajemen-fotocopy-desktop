@@ -20,6 +20,9 @@ export function formatRupiah(amount: number | null | undefined): string {
     return "Rp 0";
   }
   const rounded = Math.round(amount);
+  if (rounded === 0) {
+    return "Rp 0";
+  }
   if (rounded < 0) {
     return `-Rp ${idrFormatter.format(Math.abs(rounded))}`;
   }
@@ -196,8 +199,7 @@ function parseDateSafe(input: string): Date | null {
   if (!input) return null;
   // Treat pure YYYY-MM-DD as local midnight to prevent timezone day shift
   if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
-    const [y, m, d] = input.split("-").map(Number);
-    return new Date(y, m - 1, d);
+    return parseLocalYmd(input);
   }
   const date = new Date(input);
   return Number.isNaN(date.getTime()) ? null : date;
