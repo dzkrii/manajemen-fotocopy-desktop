@@ -13,6 +13,7 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+  import GoogleDriveBackupCard from "$lib/components/GoogleDriveBackupCard.svelte";
 
   // Settings form state
   let storeName = $state(settingsStore.settings.storeName);
@@ -35,10 +36,12 @@
   let importing = $state(false);
   let restoreTarget = $state<BackupFile | null>(null);
   let restoring = $state(false);
+  let cloudBusy = $state(false);
+  let googleBackupCard = $state<GoogleDriveBackupCard | null>(null);
   let lastBackupAction = $state<{ label: string; info: BackupInfo } | null>(null);
 
   const anyBackupBusy = $derived(
-    exporting || backingUpNow || importing || restoring,
+    exporting || backingUpNow || importing || restoring || cloudBusy,
   );
 
   function syncFormFromSettings(next: Settings) {
@@ -74,7 +77,15 @@
   }
 
   async function reloadAllAfterRestore() {
+    await Promise.all([loadSettings(), loadBackups(), googleBackupCard?.refresh()]);
+  }
+
+  async function handleCloudRestored(info: BackupInfo, sourceName: string) {
     await Promise.all([loadSettings(), loadBackups()]);
+    lastBackupAction = {
+      label: `Dipulihkan dari Google Drive (${sourceName})`,
+      info,
+    };
   }
 
   async function handleSaveSettings(e: SubmitEvent) {
@@ -196,7 +207,7 @@
     <div>
       <h1 class="page-title">Pengaturan</h1>
       <p class="page-subtitle">
-        Kelola identitas toko serta cadangan dan pemulihan database lokal
+        Kelola identitas toko, cadangan lokal, dan cadangan Google Drive
       </p>
     </div>
     <button
@@ -411,6 +422,13 @@
           </div>
         {/if}
       </section>
+
+      <GoogleDriveBackupCard
+        bind:this={googleBackupCard}
+        externalBusy={exporting || backingUpNow || importing || restoring}
+        onbusychange={(busy) => (cloudBusy = busy)}
+        onrestored={handleCloudRestored}
+      />
     </div>
   </div>
 </div>
@@ -594,7 +612,7 @@
     width: 1%;
   }
 
-  @media (max-width: 980px) {
+  @media (max-width: 1140px) {
     .settings-layout {
       grid-template-columns: 1fr;
     }

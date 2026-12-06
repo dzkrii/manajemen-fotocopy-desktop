@@ -6,6 +6,7 @@ import {
   formatDateShort,
   formatDateTime,
   formatQty,
+  formatRelativeTime,
   formatRupiah,
   formatTime,
   movementTypeLabel,
@@ -278,5 +279,25 @@ describe("label helpers and extractErrorMessage", () => {
     expect(extractErrorMessage("   ")).toBe("Terjadi kesalahan yang tidak diketahui.");
     expect(extractErrorMessage(null)).toBe("Terjadi kesalahan yang tidak diketahui.");
     expect(extractErrorMessage(123)).toBe("Terjadi kesalahan yang tidak diketahui.");
+  });
+});
+
+describe("formatRelativeTime", () => {
+  it("formats recent, past, future, and invalid timestamps in Indonesian", () => {
+    const base = new Date(2026, 11, 6, 12, 0, 0);
+    expect(formatRelativeTime(new Date(base.getTime() - 10_000).toISOString(), base)).toBe("baru saja");
+    expect(formatRelativeTime(new Date(base.getTime() - 5 * 60_000).toISOString(), base)).toBe(
+      "5 menit yang lalu",
+    );
+    expect(formatRelativeTime(new Date(base.getTime() - 2 * 3600_000).toISOString(), base)).toBe(
+      "2 jam yang lalu",
+    );
+    expect(formatRelativeTime(new Date(base.getTime() - 86_400_000).toISOString(), base)).toBe(
+      "kemarin",
+    );
+    expect(formatRelativeTime(new Date(base.getTime() + 3 * 86_400_000).toISOString(), base)).toBe(
+      "dalam 3 hari",
+    );
+    expect(formatRelativeTime("not-a-date", base)).toBe("-");
   });
 });

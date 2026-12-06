@@ -1,7 +1,9 @@
 import type {
   BackupFile,
   BackupInfo,
+  CloudBackup,
   DailyReport,
+  GoogleStatus,
   RangeReport,
   Service,
   ServiceInput,
@@ -43,4 +45,13 @@ export interface Api {
   backupAutoList(): Promise<BackupFile[]>;
   backupNow(): Promise<BackupFile>;
   backupRestore(name: string): Promise<BackupInfo>;
+
+  googleStatus(): Promise<GoogleStatus>;
+  googleSignIn(): Promise<GoogleStatus>;
+  googleSignOut(): Promise<GoogleStatus>;
+  googleSetAutoBackup(enabled: boolean): Promise<GoogleStatus>;
+  cloudBackupNow(): Promise<CloudBackup>;
+  cloudBackupList(): Promise<CloudBackup[]>;
+  cloudBackupRestore(id: string): Promise<BackupInfo>;
+  cloudBackupDelete(id: string): Promise<void>;
 }

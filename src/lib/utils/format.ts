@@ -195,6 +195,10 @@ const dateTimeFormatter = new Intl.DateTimeFormat("id-ID", {
   hour12: false,
 });
 
+const relativeTimeFormatter = new Intl.RelativeTimeFormat("id-ID", {
+  numeric: "auto",
+});
+
 function parseDateSafe(input: string): Date | null {
   if (!input) return null;
   // Treat pure YYYY-MM-DD as local midnight to prevent timezone day shift
@@ -223,6 +227,33 @@ export function formatTime(input: string): string {
 export function formatDateTime(input: string): string {
   const date = parseDateSafe(input);
   return date ? dateTimeFormatter.format(date) : "-";
+}
+
+export function formatRelativeTime(input: string, now: Date = new Date()): string {
+  const date = parseDateSafe(input);
+  if (!date) return "-";
+  const diffSeconds = Math.round((date.getTime() - now.getTime()) / 1000);
+  if (Math.abs(diffSeconds) < 45) {
+    return "baru saja";
+  }
+  const diffMinutes = Math.round(diffSeconds / 60);
+  if (Math.abs(diffMinutes) < 60) {
+    return relativeTimeFormatter.format(diffMinutes, "minute");
+  }
+  const diffHours = Math.round(diffMinutes / 60);
+  if (Math.abs(diffHours) < 24) {
+    return relativeTimeFormatter.format(diffHours, "hour");
+  }
+  const diffDays = Math.round(diffHours / 24);
+  if (Math.abs(diffDays) < 30) {
+    return relativeTimeFormatter.format(diffDays, "day");
+  }
+  const diffMonths = Math.round(diffDays / 30);
+  if (Math.abs(diffMonths) < 12) {
+    return relativeTimeFormatter.format(diffMonths, "month");
+  }
+  const diffYears = Math.round(diffDays / 365);
+  return relativeTimeFormatter.format(diffYears, "year");
 }
 
 export const SERVICE_CATEGORIES: { value: ServiceCategory; label: string }[] = [
