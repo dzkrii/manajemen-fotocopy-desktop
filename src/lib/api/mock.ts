@@ -1,10 +1,16 @@
 import type { Api } from "$lib/api/types";
 import type {
+  BackupFile,
+  BackupInfo,
   DailyReport,
   PaymentMethod,
   PriceTier,
+  RangeReport,
+  RangeReportDay,
   Service,
   ServiceInput,
+  Settings,
+  SettingsInput,
   StockItem,
   StockItemInput,
   StockMoveInput,
@@ -16,7 +22,10 @@ import type {
   TransactionsFilter,
 } from "$lib/types";
 import {
+  diffDaysInclusive,
+  eachDateInRange,
   formatQty,
+  parseLocalYmd,
   resolveEffectiveUnitPrice,
   toLocalDateISO,
   todayLocalISO,
@@ -50,6 +59,9 @@ interface MockDb {
   stockItems: StockItem[];
   stockMovements: StockMovement[];
   transactions: Transaction[];
+  settings: Settings;
+  autoBackups: BackupFile[];
+  backupSnapshots: Record<string, Settings>;
 }
 
 function createSeedDb(): MockDb {
@@ -528,15 +540,50 @@ function createSeedDb(): MockDb {
     },
   ];
 
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const formatBackupStamp = (d: Date) =>
+    `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+
+  const autoBackups: BackupFile[] = [1, 2, 3].map((daysAgo) => {
+    const d = new Date(todayBase.getTime() - daysAgo * 86400_000);
+    d.setHours(8, 15, 0, 0);
+    return {
+      name: `auto-backup-${formatBackupStamp(d)}.db`,
+      sizeBytes: 148_480 + (3 - daysAgo) * 4_096,
+      createdAt: d.toISOString(),
+    };
+  });
+
   return {
     services,
     stockItems,
     stockMovements,
     transactions,
+    settings: {
+      storeName: "Toko Fotocopy",
+      storeAddress: "",
+      storePhone: "",
+    },
+    autoBackups,
+    backupSnapshots: {},
   };
 }
 
 const db: MockDb = createSeedDb();
+
+function uniqueBackupName(prefix: string, date: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}${p(date.getSeconds())}`;
+  const base = `${prefix}-${stamp}`;
+  if (!db.autoBackups.some((b) => b.name === `${base}.db`)) {
+    return `${base}.db`;
+  }
+  let suffix = 2;
+  while (db.autoBackups.some((b) => b.name === `${base}-${suffix}.db`)) {
+    suffix += 1;
+  }
+  return `${base}-${suffix}.db`;
+}
 
 function nextTransactionNumber(dateYmd: string): string {
   const stamp = dateYmd.replaceAll("-", "");
@@ -1036,5 +1083,182 @@ export const mockApi: Api = {
       byService,
       lowStock,
     });
+  },
+
+  async reportRange(dateFrom: string, dateTo: string): Promise<RangeReport> {
+    if (!parseLocalYmd(dateFrom) || !parseLocalYmd(dateTo)) {
+      throw new Error("Format tanggal tidak valid. Gunakan format YYYY-MM-DD.");
+    }
+    const dayCount = diffDaysInclusive(dateFrom, dateTo);
+    if (!Number.isFinite(dayCount) || dayCount < 1) {
+      throw new Error("Tanggal mulai harus sebelum atau sama dengan tanggal akhir.");
+    }
+    if (dayCount > 366) {
+      throw new Error("Rentang tanggal maksimal 366 hari.");
+    }
+
+    const dates = eachDateInRange(dateFrom, dateTo);
+    const dayMap = new Map<string, RangeReportDay>();
+    for (const d of dates) {
+      dayMap.set(d, { date: d, count: 0, total: 0 });
+    }
+
+    const completed = db.transactions.filter((t) => {
+      if (t.deletedAt || t.status !== "selesai") return false;
+      const localDate = toLocalDateISO(t.createdAt);
+      return localDate >= dateFrom && localDate <= dateTo;
+    });
+
+    let revenue = 0;
+    const paymentMap = new Map<PaymentMethod, { count: number; total: number }>([
+      ["tunai", { count: 0, total: 0 }],
+      ["transfer", { count: 0, total: 0 }],
+      ["qris", { count: 0, total: 0 }],
+    ]);
+    const serviceMap = new Map<
+      string,
+      { serviceId: string; name: string; qty: number; total: number }
+    >();
+
+    for (const trx of completed) {
+      revenue += trx.total;
+      const localDate = toLocalDateISO(trx.createdAt);
+      const dayEntry = dayMap.get(localDate);
+      if (dayEntry) {
+        dayEntry.count += 1;
+        dayEntry.total += trx.total;
+      }
+
+      const pm = paymentMap.get(trx.paymentMethod) ?? { count: 0, total: 0 };
+      pm.count += 1;
+      pm.total += trx.total;
+      paymentMap.set(trx.paymentMethod, pm);
+
+      for (const item of trx.items ?? []) {
+        const entry = serviceMap.get(item.serviceId) ?? {
+          serviceId: item.serviceId,
+          name: item.nameSnapshot,
+          qty: 0,
+          total: 0,
+        };
+        entry.qty += item.qty;
+        entry.total += item.subtotal;
+        serviceMap.set(item.serviceId, entry);
+      }
+    }
+
+    return clone({
+      dateFrom,
+      dateTo,
+      transactionCount: completed.length,
+      revenue,
+      byDay: Array.from(dayMap.values()),
+      byPaymentMethod: Array.from(paymentMap.entries()).map(([method, stats]) => ({
+        method,
+        count: stats.count,
+        total: stats.total,
+      })),
+      byService: Array.from(serviceMap.values()).sort((a, b) => b.total - a.total),
+    });
+  },
+
+  async settingsGet(): Promise<Settings> {
+    return clone(db.settings);
+  },
+
+  async settingsSave(input: SettingsInput): Promise<Settings> {
+    const storeName = input.storeName.trim();
+    if (!storeName) {
+      throw new Error("Nama toko wajib diisi.");
+    }
+    db.settings = {
+      storeName,
+      storeAddress: (input.storeAddress ?? "").trim(),
+      storePhone: (input.storePhone ?? "").trim(),
+    };
+    return clone(db.settings);
+  },
+
+  async backupExportDialog(): Promise<BackupInfo | null> {
+    const now = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}`;
+    return {
+      path: `C:\\Users\\Kasir\\Documents\\fotocopy-backup-${stamp}.db`,
+      sizeBytes: 156_672 + db.transactions.length * 512,
+      createdAt: now.toISOString(),
+    };
+  },
+
+  async backupImportDialog(): Promise<BackupInfo | null> {
+    const now = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+    const safetyName = uniqueBackupName("safety-before-import", now);
+    db.backupSnapshots[safetyName] = clone(db.settings);
+    db.autoBackups.unshift({
+      name: safetyName,
+      sizeBytes: 156_672 + db.transactions.length * 512,
+      createdAt: now.toISOString(),
+    });
+    db.autoBackups = db.autoBackups.slice(0, 14);
+    return {
+      path: `C:\\Users\\Kasir\\Documents\\fotocopy-import-${stamp}.db`,
+      sizeBytes: 162_816,
+      createdAt: now.toISOString(),
+    };
+  },
+
+  async backupAutoList(): Promise<BackupFile[]> {
+    const sorted = [...db.autoBackups].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    return clone(sorted);
+  },
+
+  async backupNow(): Promise<BackupFile> {
+    const now = new Date();
+    const entry: BackupFile = {
+      name: uniqueBackupName("manual-backup", now),
+      sizeBytes: 156_672 + db.transactions.length * 512,
+      createdAt: now.toISOString(),
+    };
+    db.backupSnapshots[entry.name] = clone(db.settings);
+    db.autoBackups.unshift(entry);
+    db.autoBackups = db.autoBackups.slice(0, 14);
+    return clone(entry);
+  },
+
+  async backupRestore(name: string): Promise<BackupInfo> {
+    if (!name || name.includes("/") || name.includes("\\") || name.includes("..")) {
+      throw new Error("Nama file cadangan tidak valid.");
+    }
+    const target = db.autoBackups.find((b) => b.name === name);
+    if (!target) {
+      throw new Error(`File cadangan "${name}" tidak ditemukan.`);
+    }
+
+    const now = new Date();
+    const safetyName = uniqueBackupName("safety-before-restore", now);
+    const currentSnapshot = clone(db.settings);
+
+    const restoredSettings = db.backupSnapshots[name];
+    if (restoredSettings) {
+      db.settings = clone(restoredSettings);
+    }
+
+    db.backupSnapshots[safetyName] = currentSnapshot;
+    db.autoBackups.unshift({
+      name: safetyName,
+      sizeBytes: 156_672 + db.transactions.length * 512,
+      createdAt: now.toISOString(),
+    });
+    db.autoBackups = db.autoBackups.slice(0, 14);
+
+    return {
+      path: `<AppData>/backups/${target.name}`,
+      sizeBytes: target.sizeBytes,
+      createdAt: now.toISOString(),
+    };
   },
 };

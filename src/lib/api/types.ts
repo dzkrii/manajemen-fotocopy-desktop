@@ -1,7 +1,12 @@
 import type {
+  BackupFile,
+  BackupInfo,
   DailyReport,
+  RangeReport,
   Service,
   ServiceInput,
+  Settings,
+  SettingsInput,
   StockItem,
   StockItemInput,
   StockMoveInput,
@@ -28,4 +33,14 @@ export interface Api {
   transactionVoid(id: string, reason?: string): Promise<Transaction>;
 
   reportDaily(date: string): Promise<DailyReport>;
+  reportRange(dateFrom: string, dateTo: string): Promise<RangeReport>;
+
+  settingsGet(): Promise<Settings>;
+  settingsSave(input: SettingsInput): Promise<Settings>;
+
+  backupExportDialog(): Promise<BackupInfo | null>;
+  backupImportDialog(): Promise<BackupInfo | null>;
+  backupAutoList(): Promise<BackupFile[]>;
+  backupNow(): Promise<BackupFile>;
+  backupRestore(name: string): Promise<BackupInfo>;
 }

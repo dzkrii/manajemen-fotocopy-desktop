@@ -104,6 +104,46 @@ export interface DailyReport {
   lowStock: StockItem[];
 }
 
+export interface RangeReportDay {
+  date: string;
+  count: number;
+  total: number;
+}
+
+export interface RangeReport {
+  dateFrom: string;
+  dateTo: string;
+  transactionCount: number;
+  revenue: number;
+  byDay: RangeReportDay[];
+  byPaymentMethod: DailyReportPaymentSummary[];
+  byService: DailyReportServiceSummary[];
+}
+
+export interface Settings {
+  storeName: string;
+  storeAddress: string;
+  storePhone: string;
+}
+
+export interface SettingsInput {
+  storeName: string;
+  storeAddress: string;
+  storePhone: string;
+}
+
+export interface BackupInfo {
+  path: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface BackupFile {
+  name: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
 // === Input & Filter Types ===
 
 export interface PriceTierInput {
