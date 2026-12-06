@@ -25,173 +25,7 @@ export interface CartLine extends CartEntry {
   subtotal: number;
 }
 
-export interface QuickEntryMatch {
-  service: Service;
-  qty: number;
-}
-
 const MAX_QTY = 1_000_000;
-
-const TOKEN_ALIASES: Record<string, string[]> = {
-  fc: ["fotocopy"],
-  fotokopi: ["fotocopy"],
-  bw: ["hitam", "putih"],
-};
-
-function tokenize(input: string): string[] {
-  return input
-    .toLowerCase()
-    .split(/[\s/,+&()\-]+/)
-    .filter((token) => token.length > 0);
-}
-
-function expandQueryToken(token: string): string[] {
-  return TOKEN_ALIASES[token] ?? [token];
-}
-
-function scoreSingleToken(queryPart: string, serviceTokens: string[]): number {
-  let best = 0;
-
-  for (let i = 0; i < serviceTokens.length; i += 1) {
-    const target = serviceTokens[i];
-    const positionBonus = Math.max(0, 5 - i);
-    let score = 0;
-
-    if (target === queryPart) {
-      score = 100 + positionBonus;
-    } else if (target.startsWith(queryPart)) {
-      score = 70 + Math.round((queryPart.length / target.length) * 20) + positionBonus;
-    } else if (queryPart.length >= 2 && target.includes(queryPart)) {
-      score = 40 + Math.round((queryPart.length / target.length) * 20) + positionBonus;
-    }
-
-    if (score > best) {
-      best = score;
-    }
-  }
-
-  return best;
-}
-
-function scoreServiceMatch(queryTokens: string[], service: Service): number {
-  const serviceTokens = tokenize(service.name);
-  if (serviceTokens.length === 0) return 0;
-
-  let totalScore = 0;
-  const matchedIndices = new Set<number>();
-
-  for (const qt of queryTokens) {
-    const candidates = expandQueryToken(qt);
-    let bestForToken = 0;
-    let bestIdx = -1;
-
-    for (const part of candidates) {
-      const partScore = scoreSingleToken(part, serviceTokens);
-      if (partScore > bestForToken) {
-        bestForToken = partScore;
-      }
-      for (let i = 0; i < serviceTokens.length; i += 1) {
-        const st = serviceTokens[i];
-        if (
-          st === part ||
-          st.startsWith(part) ||
-          (part.length >= 2 && st.includes(part))
-        ) {
-          if (bestIdx === -1) bestIdx = i;
-        }
-      }
-    }
-
-    if (bestForToken === 0) {
-      return 0;
-    }
-
-    totalScore += bestForToken;
-    if (bestIdx !== -1) {
-      matchedIndices.add(bestIdx);
-    }
-  }
-
-  // Prefer more specific matches (higher coverage of the service name tokens)
-  const specificityRatio = matchedIndices.size / serviceTokens.length;
-  return totalScore + specificityRatio * 50;
-}
-
-/**
- * Parse quick entry text like "fc a4 60", "60 print warna", or "jilid 2"
- * into `{ service, qty } | null`.
- */
-export function parseQuickEntry(
-  text: string,
-  services: Service[],
-): QuickEntryMatch | null {
-  const rawTokens = tokenize(text);
-  if (rawTokens.length === 0 || services.length === 0) {
-    return null;
-  }
-
-  const numberIndices: number[] = [];
-  for (let i = 0; i < rawTokens.length; i += 1) {
-    if (/^\d+$/.test(rawTokens[i])) {
-      numberIndices.push(i);
-    }
-  }
-
-  let qty = 1;
-  let qtyIndex = -1;
-
-  if (numberIndices.length === 1) {
-    qtyIndex = numberIndices[0];
-  } else if (numberIndices.length > 1) {
-    const lastIdx = rawTokens.length - 1;
-    qtyIndex = numberIndices.includes(lastIdx)
-      ? lastIdx
-      : numberIndices.includes(0)
-        ? 0
-        : numberIndices[numberIndices.length - 1];
-  }
-
-  if (qtyIndex !== -1) {
-    const parsed = Number.parseInt(rawTokens[qtyIndex], 10);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      return null;
-    }
-    qty = Math.min(MAX_QTY, parsed);
-  }
-
-  const queryTokens = rawTokens.filter((_, idx) => idx !== qtyIndex);
-  if (queryTokens.length === 0) {
-    return null;
-  }
-
-  let bestService: Service | null = null;
-  let bestScore = 0;
-
-  for (const service of services) {
-    if (service.active === false) continue;
-
-    const score = scoreServiceMatch(queryTokens, service);
-    if (score <= 0) continue;
-
-    if (
-      !bestService ||
-      score > bestScore ||
-      (score === bestScore && service.name.length < bestService.name.length)
-    ) {
-      bestService = service;
-      bestScore = score;
-    }
-  }
-
-  if (!bestService) {
-    return null;
-  }
-
-  return {
-    service: bestService,
-    qty,
-  };
-}
 
 export class KasirController {
   #services = $state<Service[]>([]);
@@ -249,7 +83,12 @@ export class KasirController {
   }
 
   filteredServices = $derived.by(() => {
-    const q = this.#searchQuery.trim().toLowerCase();
+    const q = this.#searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .map((token) => ({ fc: "fotocopy", fotokopi: "fotocopy", bw: "hitam putih" })[token] ?? token)
+      .join(" ");
     return this.#services.filter((s) => {
       if (this.#selectedCategory !== "semua" && s.category !== this.#selectedCategory) {
         return false;

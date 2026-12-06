@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  import type { CartLine } from "../../controller.svelte";
+  import type { CartLine } from "../../../kasir/controller.svelte";
   import { formatQty, formatRupiah } from "$lib/utils/format";
 
   interface Props {

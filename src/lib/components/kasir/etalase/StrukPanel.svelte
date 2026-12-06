@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  import type { KasirController } from "../../controller.svelte";
+  import type { KasirController } from "../../../kasir/controller.svelte";
   import { formatQty, formatRupiah, PAYMENT_METHODS } from "$lib/utils/format";
   import ReceiptLine from "./ReceiptLine.svelte";
 
@@ -292,7 +292,7 @@
         "checkout-btn",
         isInsufficient && "blocked",
       ]}
-      disabled={ctl.cart.length === 0 || ctl.submitting}
+      disabled={!ctl.canSubmit}
       aria-disabled={!ctl.canSubmit}
       onclick={() => void handleCheckoutClick()}
     >
