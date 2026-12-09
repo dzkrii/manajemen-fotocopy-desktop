@@ -31,6 +31,18 @@
   /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
+  /* Shared tactile roles: override the working surface on nested surfaces when needed. */
+  --tactile-raised: var(--bg-surface);
+  --tactile-well: var(--bg-subtle);
+  --tactile-edge: var(--border);
+  --focus-ring: var(--accent);
+  --shadow-button: 0 0 0 1px var(--tactile-edge), 0 1px 2px rgba(15, 23, 42, 0.12);
+  --shadow-card: 0 0 0 1px var(--tactile-edge), 0 1px 2px rgba(15, 23, 42, 0.12), 0 3px 4px -2px rgba(15, 23, 42, 0.08);
+  --shadow-overlay: 0 0 0 1px var(--tactile-edge), 0 1px 2px rgba(15, 23, 42, 0.12), 0 6px 8px -4px rgba(15, 23, 42, 0.14);
+  --shadow-badge: 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent), 0 1px 2px color-mix(in srgb, currentColor 16%, transparent);
+  --control-height: 36px;
+  --motion-fast: 150ms;
+
   /* Default Light Palette ("Terang") */
   --bg-app: #f4f5f7;
   --bg-surface: #ffffff;
@@ -407,4 +419,15 @@
     --cat-atk-fg: #fda4af;
     --cat-atk-border: rgba(251, 113, 133, 0.32);
   }
+}
+
+/* Dark surfaces use a solid fine edge and a black drop. */
+:root[data-theme="gelap"], :root[data-theme="malam"] {
+  --tactile-raised: var(--bg-subtle);
+  --tactile-well: var(--bg-app);
+  --tactile-edge: var(--border-strong);
+  --shadow-button: 0 0 0 0.5px var(--tactile-edge), 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-card: var(--shadow-button);
+  --shadow-overlay: var(--shadow-button), 0 6px 8px -4px rgba(0, 0, 0, 0.5);
+  --shadow-badge: 0 0 0 0.5px color-mix(in srgb, currentColor 34%, black), 0 1px 2px rgba(0, 0, 0, 0.5);
 }
