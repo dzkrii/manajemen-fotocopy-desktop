@@ -553,7 +553,10 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 2px 4px 8px 2px;
+    /* Ruang untuk cincin fokus kartu (outline 2px + offset 2px) agar tidak terpotong
+       oleh overflow; margin negatif menjaga kartu tetap sejajar dengan kolom pencarian. */
+    padding: 4px 4px 10px;
+    margin-inline: -4px;
   }
 
   .catalog-grid {
