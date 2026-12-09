@@ -674,7 +674,7 @@
 
   .quick-cash-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
     gap: 3px;
   }
 
