@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { segmentedIndicator } from "$lib/actions/segmentedIndicator";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
   import type { DailyReport, RangeReport, RangeReportDay } from "$lib/types";
@@ -362,7 +363,7 @@
     </div>
 
     <div class="header-right">
-      <div class="segmented-track" role="tablist" aria-label="Mode laporan">
+      <div class="segmented-track" use:segmentedIndicator role="tablist" aria-label="Mode laporan">
         <button
           bind:this={tabDailyEl}
           id="tab-daily"
@@ -399,7 +400,7 @@
     <div id="panel-daily" class="tab-panel" role="tabpanel" aria-labelledby="tab-daily">
       <section class="card controls-bar" aria-label="Kontrol tanggal laporan harian">
         <div class="date-controls">
-          <div class="segmented-track" role="radiogroup" aria-label="Pilihan tanggal cepat">
+          <div class="segmented-track" use:segmentedIndicator role="radiogroup" aria-label="Pilihan tanggal cepat">
             <button
               type="button"
               role="radio"
@@ -640,7 +641,7 @@
       <!-- Range Mode Controls -->
       <section class="card controls-bar" aria-label="Filter rentang tanggal">
         <div class="range-controls">
-          <div class="segmented-track" role="radiogroup" aria-label="Pilihan rentang cepat">
+          <div class="segmented-track" use:segmentedIndicator role="radiogroup" aria-label="Pilihan rentang cepat">
             <button
               type="button"
               role="radio"
@@ -1211,7 +1212,9 @@
   }
 
   .segmented-track {
-    display: inline-flex;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     align-items: center;
     height: var(--laporan-control-h);
     padding: 4px;
@@ -1239,9 +1242,7 @@
     font-weight: 500;
     letter-spacing: -0.01em;
     white-space: nowrap;
-    flex-shrink: 0;
     transition:
-      background-color 150ms var(--ease-out),
       color 150ms var(--ease-out),
       transform 150ms var(--ease-out);
   }
@@ -1252,10 +1253,13 @@
     }
   }
 
+  .segmented-track {
+    --seg-indicator-bg: var(--laporan-btn-card-bg);
+    --seg-indicator-shadow: var(--laporan-shadow-toggle);
+  }
+
   .segmented-option.active {
-    background: var(--laporan-btn-card-bg);
     color: var(--text-primary);
-    box-shadow: var(--laporan-shadow-toggle);
   }
 
   .segmented-option:active {

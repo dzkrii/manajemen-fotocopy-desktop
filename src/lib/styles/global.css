@@ -438,3 +438,45 @@ a {
   .btn { min-height: 44px; }
   .input, .select, .textarea { min-height: 44px; font-size: 16px; }
 }
+
+/* Kontrol segmented: penanda pilihan aktif bergeser antar opsi (lihat actions/segmentedIndicator.ts). */
+.segmented-track {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.segmented-track > .segmented-option {
+  position: relative;
+  z-index: 1;
+}
+
+.segmented-indicator {
+  position: absolute;
+  inset-block: 4px;
+  left: 0;
+  width: var(--seg-w, 0);
+  border-radius: var(--radius-full);
+  background: var(--seg-indicator-bg, var(--bg-surface));
+  box-shadow: var(--seg-indicator-shadow, var(--shadow-button));
+  transform: translateX(var(--seg-x, 0));
+  pointer-events: none;
+  z-index: 0;
+}
+
+.segmented-indicator[data-empty] {
+  opacity: 0;
+}
+
+.segmented-indicator.ready {
+  transition:
+    transform 220ms var(--ease-in-out),
+    opacity 150ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segmented-indicator.ready {
+    transition: opacity 150ms var(--ease-out);
+  }
+}

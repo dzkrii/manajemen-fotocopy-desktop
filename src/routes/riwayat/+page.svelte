@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { segmentedIndicator } from "$lib/actions/segmentedIndicator";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
   import type { Transaction, TransactionStatus } from "$lib/types";
@@ -193,7 +194,7 @@
           <option value="batal">Batal</option>
         </select>
       </label>
-      <div class="segmented-track" role="radiogroup" aria-label="Pilihan rentang cepat">
+      <div class="segmented-track" use:segmentedIndicator role="radiogroup" aria-label="Pilihan rentang cepat">
         <button
           type="button"
           role="radio"
@@ -739,7 +740,9 @@
   }
 
   .segmented-track {
-    display: inline-flex;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     align-items: center;
     height: var(--riwayat-control-h);
     padding: 4px;
@@ -768,9 +771,7 @@
     font-weight: 500;
     letter-spacing: -0.01em;
     white-space: nowrap;
-    flex-shrink: 0;
     transition:
-      background-color 150ms var(--ease-out),
       color 150ms var(--ease-out),
       transform 150ms var(--ease-out);
   }
@@ -781,10 +782,13 @@
     }
   }
 
+  .segmented-track {
+    --seg-indicator-bg: var(--riwayat-btn-card-bg);
+    --seg-indicator-shadow: var(--riwayat-shadow-toggle);
+  }
+
   .segmented-option.active {
-    background: var(--riwayat-btn-card-bg);
     color: var(--text-primary);
-    box-shadow: var(--riwayat-shadow-toggle);
   }
 
   .segmented-option:active {
