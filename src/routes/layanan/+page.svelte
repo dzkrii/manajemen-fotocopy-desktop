@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { segmentedIndicator } from "$lib/actions/segmentedIndicator";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
   import type {
@@ -344,7 +345,7 @@
       {/if}
     </div>
 
-    <div class="segmented" role="radiogroup" aria-label="Filter status layanan">
+    <div class="segmented" use:segmentedIndicator role="radiogroup" aria-label="Filter status layanan">
       <button
         type="button"
         role="radio"
@@ -1006,7 +1007,11 @@
   }
 
   .segmented {
-    display: inline-flex;
+    --seg-indicator-bg: var(--layanan-btn-bg);
+    --seg-indicator-shadow: var(--layanan-btn-shadow);
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     align-items: center;
     gap: 4px;
     min-height: 36px;
@@ -1034,7 +1039,6 @@
     white-space: nowrap;
     transition:
       color 150ms var(--ease-out),
-      background-color 150ms var(--ease-out),
       transform 150ms var(--ease-out);
   }
 
@@ -1054,9 +1058,7 @@
   }
 
   .segmented-option.active {
-    background: var(--layanan-btn-bg);
     color: var(--text-primary);
-    box-shadow: var(--layanan-btn-shadow);
   }
 
   .loading-panel {

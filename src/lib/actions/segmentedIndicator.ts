@@ -2,8 +2,8 @@
  * Menggeser "pil" penanda pilihan aktif di kontrol segmented.
  *
  * Dipasang pada `.segmented-track`. Penanda dibuat oleh action ini, lalu
- * diposisikan ke `.segmented-option.active` lewat variabel CSS `--seg-x` dan
- * `--seg-w`. Yang dianimasikan hanya `transform` (lihat global.css), jadi
+ * diposisikan ke opsi aktif (`.segmented-option.active` atau `.pm-btn.active`)
+ * lewat variabel CSS `--seg-x`, `--seg-y`, `--seg-w`, `--seg-h`. Yang dianimasikan hanya `transform` (lihat global.css), jadi
  * lebar opsi dibuat sama lewat CSS agar `--seg-w` tidak berubah antar pilihan.
  */
 export function segmentedIndicator(track: HTMLElement) {
@@ -15,14 +15,16 @@ export function segmentedIndicator(track: HTMLElement) {
   let raf = 0;
 
   function measure() {
-    const active = track.querySelector<HTMLElement>(".segmented-option.active");
+    const active = track.querySelector<HTMLElement>(".segmented-option.active, .pm-btn.active");
     if (!active || active.offsetWidth === 0) {
       indicator.dataset.empty = "true";
       return;
     }
     delete indicator.dataset.empty;
     indicator.style.setProperty("--seg-x", `${active.offsetLeft}px`);
+    indicator.style.setProperty("--seg-y", `${active.offsetTop}px`);
     indicator.style.setProperty("--seg-w", `${active.offsetWidth}px`);
+    indicator.style.setProperty("--seg-h", `${active.offsetHeight}px`);
   }
 
   function schedule() {

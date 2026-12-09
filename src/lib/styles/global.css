@@ -439,28 +439,37 @@ a {
   .input, .select, .textarea { min-height: 44px; font-size: 16px; }
 }
 
-/* Kontrol segmented: penanda pilihan aktif bergeser antar opsi (lihat actions/segmentedIndicator.ts). */
-.segmented-track {
+/* Kontrol segmented: penanda pilihan aktif bergeser antar opsi (lihat actions/segmentedIndicator.ts).
+   Warna, bayangan, radius, dan durasi diatur lewat --seg-indicator-bg / -shadow / -radius dan --seg-duration. */
+.segmented-track,
+.segmented,
+.payment-methods {
   position: relative;
+}
+
+.segmented-track {
   display: inline-grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
 }
 
-.segmented-track > .segmented-option {
+.segmented-track > .segmented-option,
+.segmented > .segmented-option,
+.payment-methods > .pm-btn {
   position: relative;
   z-index: 1;
 }
 
 .segmented-indicator {
   position: absolute;
-  inset-block: 4px;
+  top: 0;
   left: 0;
   width: var(--seg-w, 0);
-  border-radius: var(--radius-full);
+  height: var(--seg-h, 0);
+  border-radius: var(--seg-indicator-radius, var(--radius-full));
   background: var(--seg-indicator-bg, var(--bg-surface));
   box-shadow: var(--seg-indicator-shadow, var(--shadow-button));
-  transform: translateX(var(--seg-x, 0));
+  transform: translate(var(--seg-x, 0), var(--seg-y, 0));
   pointer-events: none;
   z-index: 0;
 }
@@ -471,7 +480,7 @@ a {
 
 .segmented-indicator.ready {
   transition:
-    transform 220ms var(--ease-in-out),
+    transform var(--seg-duration, 220ms) var(--ease-in-out),
     opacity 150ms var(--ease-out);
 }
 

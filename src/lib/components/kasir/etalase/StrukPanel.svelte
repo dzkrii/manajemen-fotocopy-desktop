@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { segmentedIndicator } from "$lib/actions/segmentedIndicator";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import type { KasirController } from "../../../kasir/controller.svelte";
@@ -169,7 +170,7 @@
       </span>
     </div>
 
-    <div class="payment-methods" role="radiogroup" aria-label="Metode pembayaran">
+    <div class="payment-methods" use:segmentedIndicator role="radiogroup" aria-label="Metode pembayaran">
       {#each PAYMENT_METHODS as pm (pm.value)}
         {@const active = ctl.paymentMethod === pm.value}
         <button
@@ -558,6 +559,10 @@
   }
 
   .payment-methods {
+    --seg-indicator-bg: var(--tactile-raised);
+    --seg-indicator-shadow: var(--shadow-button);
+    --seg-indicator-radius: var(--radius-sm);
+    --seg-duration: 160ms;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 3px;
@@ -576,13 +581,11 @@
     color: var(--text-secondary);
     font-size: 11.5px;
     font-weight: 600;
+    transition: color 150ms var(--ease-out);
   }
 
   .pm-btn.active {
-    background: var(--bg-surface);
-    border-color: var(--border-strong);
     color: var(--text-primary);
-    box-shadow: var(--shadow-sm);
   }
 
   .pay-input-block {

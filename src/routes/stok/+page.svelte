@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { segmentedIndicator } from "$lib/actions/segmentedIndicator";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
   import type { StockItem, StockMovement, StockMovementType } from "$lib/types";
@@ -386,7 +387,7 @@
       {/if}
     </div>
 
-    <div class="segmented" role="radiogroup" aria-label="Filter status stok">
+    <div class="segmented" use:segmentedIndicator role="radiogroup" aria-label="Filter status stok">
       <button
         type="button"
         role="radio"
@@ -825,7 +826,7 @@
 
       <div class="well-field">
         <span id="move-type-label" class="well-label">Jenis pergerakan</span>
-        <div class="segmented segmented-modal" role="radiogroup" aria-labelledby="move-type-label">
+        <div class="segmented segmented-modal" use:segmentedIndicator role="radiogroup" aria-labelledby="move-type-label">
           <button
             type="button"
             role="radio"
@@ -1234,7 +1235,11 @@
   }
 
   .segmented {
-    display: inline-flex;
+    --seg-indicator-bg: var(--stok-btn-bg);
+    --seg-indicator-shadow: var(--stok-btn-shadow);
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     align-items: center;
     gap: 4px;
     min-height: 36px;
@@ -1255,10 +1260,13 @@
     outline-offset: 2px;
   }
 
+  .segmented-modal {
+    --seg-indicator-bg: var(--modal-btn-bg, var(--bg-surface));
+    --seg-indicator-shadow: var(--modal-btn-shadow);
+  }
+
   .segmented-modal .segmented-option.active {
-    background: var(--modal-btn-bg, var(--bg-surface));
     color: var(--text-primary);
-    box-shadow: var(--modal-btn-shadow);
   }
 
   .segmented-option {
@@ -1279,7 +1287,6 @@
     white-space: nowrap;
     transition:
       color 150ms var(--ease-out),
-      background-color 150ms var(--ease-out),
       transform 150ms var(--ease-out);
   }
 
@@ -1299,9 +1306,7 @@
   }
 
   .segmented-option.active {
-    background: var(--stok-btn-bg);
     color: var(--text-primary);
-    box-shadow: var(--stok-btn-shadow);
   }
 
   .loading-panel {
@@ -1884,7 +1889,7 @@
     }
 
     .segmented-modal {
-      flex-wrap: wrap;
+      grid-auto-flow: row;
       border-radius: var(--radius-md);
     }
 
