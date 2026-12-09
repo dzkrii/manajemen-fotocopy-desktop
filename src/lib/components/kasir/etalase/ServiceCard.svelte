@@ -220,11 +220,6 @@
     color: var(--text-primary);
     line-height: 1.38;
     overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
 
   .card-price-row {

@@ -47,6 +47,7 @@
   <title>{storeDisplayName}</title>
 </svelte:head>
 
+<a class="skip-link" href="#main-content">Lewati ke konten</a>
 <div class="app-shell">
   <aside class="sidebar" aria-label="Navigasi utama">
     <div class="brand">
@@ -83,7 +84,7 @@
     </div>
   </aside>
 
-  <main class="main-content">
+  <main id="main-content" class="main-content" tabindex="-1">
     {@render children()}
   </main>
 </div>
@@ -91,6 +92,19 @@
 <ToastHost />
 
 <style>
+  .skip-link {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 100;
+    padding: var(--space-3);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    transform: translateY(-150%);
+  }
+
+  .skip-link:focus { transform: translateY(0); }
+
   .app-shell {
     display: flex;
     min-height: 100vh;
@@ -144,11 +158,6 @@
     color: var(--text-primary);
     line-height: 1.3;
     overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
 
   .brand-mode {
@@ -224,7 +233,20 @@
   }
 
   @media (max-width: 860px) {
-    .app-shell {
+    .skip-link {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 100;
+    padding: var(--space-3);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    transform: translateY(-150%);
+  }
+
+  .skip-link:focus { transform: translateY(0); }
+
+  .app-shell {
       flex-direction: column;
     }
 

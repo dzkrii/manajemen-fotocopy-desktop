@@ -112,11 +112,7 @@
       return;
     }
 
-    if (!isTextInput && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      const cols = getGridColumnCount();
-      moveHighlight(e.key === "ArrowDown" ? cols : -cols, true);
-    }
+
   }
 
   function handleSearchKeydown(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
@@ -241,11 +237,10 @@
         </div>
       </div>
 
-      <div class="category-tabs" role="tablist" aria-label="Kategori layanan">
+      <div class="category-tabs" role="group" aria-label="Kategori layanan">
         <button
           type="button"
-          role="tab"
-          aria-selected={ctl.selectedCategory === "semua"}
+          aria-pressed={ctl.selectedCategory === "semua"}
           class={["cat-tab", ctl.selectedCategory === "semua" && "active"]}
           onclick={() => {
             ctl.selectedCategory = "semua";
@@ -263,8 +258,7 @@
           {@const tone = getCategoryTone(cat.value)}
           <button
             type="button"
-            role="tab"
-            aria-selected={active}
+            aria-pressed={active}
             class={["cat-tab", active && "active"]}
             onclick={() => {
               ctl.selectedCategory = cat.value;
