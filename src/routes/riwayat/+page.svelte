@@ -12,11 +12,16 @@
     statusLabel,
     todayLocalISO,
   } from "$lib/utils/format";
+  import { settingsStore } from "$lib/stores/settings.svelte";
   import { toast } from "$lib/stores/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+
+  const storeDisplayName = $derived(
+    settingsStore.settings.storeName.trim() || "Toko Fotocopy",
+  );
 
   let dateFrom = $state(todayLocalISO());
   let dateTo = $state(todayLocalISO());
@@ -25,6 +30,7 @@
   let transactions = $state<Transaction[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let rangeError = $state<string | null>(null);
 
   let selectedId = $state<string | null>(null);
   let selectedDetail = $state<Transaction | null>(null);
@@ -34,7 +40,22 @@
   let voidTarget = $state<Transaction | null>(null);
   let voidBusy = $state(false);
 
+  const activeQuickRange = $derived.by<"today" | "7days" | "all" | "custom">(() => {
+    if (!dateFrom && !dateTo) return "all";
+    const today = todayLocalISO();
+    if (dateFrom === today && dateTo === today) return "today";
+    if (dateFrom === offsetLocalISO(-6) && dateTo === today) return "7days";
+    return "custom";
+  });
+
   async function loadTransactions() {
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      rangeError = "Tanggal mulai harus sebelum atau sama dengan tanggal akhir.";
+      loading = false;
+      return;
+    }
+
+    rangeError = null;
     loading = true;
     error = null;
     try {
@@ -48,6 +69,7 @@
       if (list.length === 0) {
         selectedId = null;
         selectedDetail = null;
+        detailError = null;
       } else {
         const stillExists = list.find((t) => t.id === selectedId);
         const targetId = stillExists ? stillExists.id : list[0].id;
@@ -108,11 +130,15 @@
   });
 </script>
 
+<svelte:head>
+  <title>{storeDisplayName} — Riwayat Transaksi</title>
+</svelte:head>
+
 <div class="page-shell">
   <header class="page-header">
     <div>
       <h1 class="page-title">Riwayat Transaksi</h1>
-      <p class="page-subtitle">Daftar transaksi kasir, rincian item, dan pembatalan (void)</p>
+      <p class="page-subtitle">Daftar transaksi kasir, rincian item, dan pembatalan transaksi</p>
     </div>
     <button type="button" class="btn btn-secondary btn-sm" onclick={loadTransactions} disabled={loading}>
       <Icon name="refresh" size={14} />
@@ -124,38 +150,76 @@
     <div class="filter-grid">
       <label class="field">
         <span class="field-label">Dari Tanggal</span>
-        <input type="date" class="input" bind:value={dateFrom} onchange={loadTransactions} />
+        <input
+          type="date"
+          name="dateFrom"
+          class="input"
+          bind:value={dateFrom}
+          onchange={loadTransactions}
+          aria-invalid={rangeError ? "true" : undefined}
+          aria-describedby={rangeError ? "riwayat-range-error" : undefined}
+        />
       </label>
       <label class="field">
         <span class="field-label">Sampai Tanggal</span>
-        <input type="date" class="input" bind:value={dateTo} onchange={loadTransactions} />
+        <input
+          type="date"
+          name="dateTo"
+          class="input"
+          bind:value={dateTo}
+          onchange={loadTransactions}
+          aria-invalid={rangeError ? "true" : undefined}
+          aria-describedby={rangeError ? "riwayat-range-error" : undefined}
+        />
       </label>
       <label class="field">
         <span class="field-label">Status</span>
-        <select class="select" bind:value={statusFilter} onchange={loadTransactions}>
+        <select name="statusFilter" class="select" bind:value={statusFilter} onchange={loadTransactions}>
           <option value="">Semua Status</option>
           <option value="selesai">Selesai</option>
           <option value="batal">Batal</option>
         </select>
       </label>
-      <div class="quick-range">
-        <button type="button" class="btn btn-secondary btn-sm" onclick={() => applyQuickRange(0)}>
+      <div class="quick-range" role="group" aria-label="Pilihan rentang cepat">
+        <button
+          type="button"
+          class={["btn btn-sm", activeQuickRange === "today" ? "btn-primary" : "btn-secondary"]}
+          aria-pressed={activeQuickRange === "today"}
+          onclick={() => applyQuickRange(0)}
+        >
           Hari Ini
         </button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick={() => applyQuickRange(6)}>
+        <button
+          type="button"
+          class={["btn btn-sm", activeQuickRange === "7days" ? "btn-primary" : "btn-secondary"]}
+          aria-pressed={activeQuickRange === "7days"}
+          onclick={() => applyQuickRange(6)}
+        >
           7 Hari
         </button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick={() => applyQuickRange("all")}>
+        <button
+          type="button"
+          class={["btn btn-sm", activeQuickRange === "all" ? "btn-primary" : "btn-secondary"]}
+          aria-pressed={activeQuickRange === "all"}
+          onclick={() => applyQuickRange("all")}
+        >
           Semua
         </button>
       </div>
     </div>
+
+    {#if rangeError}
+      <p id="riwayat-range-error" class="filter-error wrap-word" role="alert">
+        <Icon name="alert" size={14} />
+        <span>{rangeError}</span>
+      </p>
+    {/if}
   </section>
 
   {#if error}
     <ErrorBanner message={error} onretry={loadTransactions} />
   {:else if loading}
-    <div class="card state-box">Memuat riwayat transaksi...</div>
+    <div class="card state-box" role="status">Memuat riwayat transaksi…</div>
   {:else if transactions.length === 0}
     <EmptyState
       title="Belum ada transaksi"
@@ -169,15 +233,15 @@
     </EmptyState>
   {:else}
     <div class="split-view">
-      <div class="table-wrap">
-        <table class="table">
+      <div class="table-wrap" role="region" aria-label="Daftar transaksi">
+        <table class="table trx-table">
           <thead>
             <tr>
-              <th>Nomor & Waktu</th>
-              <th>Pelanggan</th>
-              <th>Metode</th>
-              <th class="num-col">Total</th>
-              <th>Status</th>
+              <th>Nomor &amp; Waktu</th>
+              <th class="col-desktop">Pelanggan</th>
+              <th class="col-desktop">Metode</th>
+              <th class="num-col col-desktop">Total</th>
+              <th class="col-desktop">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -186,18 +250,46 @@
                 class={["clickable", selectedId === trx.id && "selected"]}
                 onclick={() => selectTransaction(trx.id)}
               >
-                <td>
-                  <div class="mono trx-num">{trx.number}</div>
+                <td class="trx-main-cell">
+                  <div class="trx-row-head">
+                    <button
+                      type="button"
+                      class="trx-select-btn mono"
+                      aria-pressed={selectedId === trx.id}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        selectTransaction(trx.id);
+                      }}
+                    >
+                      {trx.number}
+                    </button>
+                    <span
+                      class={[
+                        "badge",
+                        "mobile-only-badge",
+                        trx.status === "selesai" ? "badge-success" : "badge-danger",
+                      ]}
+                    >
+                      {statusLabel(trx.status)}
+                    </span>
+                  </div>
                   <div class="trx-time tabular">{formatDateTime(trx.createdAt)}</div>
+                  <div class="trx-mobile-meta">
+                    <span class="wrap-word">{trx.customerName || "Pelanggan Umum"}</span>
+                    <span aria-hidden="true">•</span>
+                    <span>{paymentMethodLabel(trx.paymentMethod)}</span>
+                    <span aria-hidden="true">•</span>
+                    <strong class="tabular">{formatRupiah(trx.total)}</strong>
+                  </div>
                 </td>
-                <td class="wrap-anywhere">
+                <td class="wrap-word col-desktop">
                   {trx.customerName || "Pelanggan Umum"}
                 </td>
-                <td>{paymentMethodLabel(trx.paymentMethod)}</td>
-                <td class="num-col">
+                <td class="col-desktop">{paymentMethodLabel(trx.paymentMethod)}</td>
+                <td class="num-col col-desktop">
                   <strong>{formatRupiah(trx.total)}</strong>
                 </td>
-                <td>
+                <td class="col-desktop">
                   <span
                     class={["badge", trx.status === "selesai" ? "badge-success" : "badge-danger"]}
                   >
@@ -210,15 +302,18 @@
         </table>
       </div>
 
-      <aside class="card detail-panel" aria-label="Detail transaksi">
+      <aside class="card detail-panel" aria-label="Detail transaksi" aria-busy={detailLoading}>
         {#if detailLoading}
-          <div class="state-box">Memuat rincian transaksi...</div>
+          <div class="state-box" role="status">Memuat rincian transaksi…</div>
         {:else if detailError}
-          <ErrorBanner message={detailError} />
+          <ErrorBanner
+            message={detailError}
+            onretry={selectedId ? () => selectedId && selectTransaction(selectedId) : undefined}
+          />
         {:else if selectedDetail}
           <div class="detail-head">
-            <div>
-              <div class="mono detail-number">{selectedDetail.number}</div>
+            <div class="detail-head-info">
+              <h2 class="mono detail-number">{selectedDetail.number}</h2>
               <div class="detail-date tabular">{formatDateTime(selectedDetail.createdAt)}</div>
             </div>
             <span
@@ -234,16 +329,16 @@
           <div class="detail-meta">
             <div class="meta-row">
               <span class="meta-label">Pelanggan</span>
-              <span class="wrap-anywhere">{selectedDetail.customerName || "Pelanggan Umum"}</span>
+              <span class="meta-value wrap-word">{selectedDetail.customerName || "Pelanggan Umum"}</span>
             </div>
             <div class="meta-row">
               <span class="meta-label">Metode Bayar</span>
-              <span>{paymentMethodLabel(selectedDetail.paymentMethod)}</span>
+              <span class="meta-value">{paymentMethodLabel(selectedDetail.paymentMethod)}</span>
             </div>
             {#if selectedDetail.note}
               <div class="meta-row">
                 <span class="meta-label">Catatan</span>
-                <span class="wrap-anywhere">{selectedDetail.note}</span>
+                <span class="meta-value wrap-word">{selectedDetail.note}</span>
               </div>
             {/if}
           </div>
@@ -255,7 +350,7 @@
                 {#each selectedDetail.items as item (item.id)}
                   <li class="item-row">
                     <div class="item-info">
-                      <div class="item-name wrap-anywhere">{item.nameSnapshot}</div>
+                      <div class="item-name wrap-word">{item.nameSnapshot}</div>
                       <div class="item-sub tabular">
                         {formatQty(item.qty)} {item.unitSnapshot} × {formatRupiah(item.unitPrice)}
                       </div>
@@ -291,7 +386,7 @@
                 class="btn btn-danger-outline"
                 onclick={() => (voidTarget = selectedDetail)}
               >
-                Batalkan Transaksi (Void)
+                Batalkan Transaksi
               </button>
             </div>
           {/if}
@@ -305,23 +400,28 @@
 
 <ConfirmDialog
   open={Boolean(voidTarget)}
-  title="Batalkan Transaksi?"
+  title={voidTarget ? `Batalkan ${voidTarget.number}?` : "Batalkan Transaksi?"}
   message={voidTarget
     ? `Transaksi ${voidTarget.number} senilai ${formatRupiah(voidTarget.total)} akan diubah menjadi BATAL dan stok yang terpakai akan dikembalikan.`
     : ""}
-  confirmLabel="Ya, Batalkan Transaksi"
+  confirmLabel="Batalkan Transaksi"
   cancelLabel="Kembali"
   danger={true}
   busy={voidBusy}
   withReason={true}
   reasonLabel="Alasan pembatalan (opsional)"
   onconfirm={handleVoidConfirm}
-  oncancel={() => (voidTarget = null)}
+  oncancel={() => {
+    if (!voidBusy) voidTarget = null;
+  }}
 />
 
 <style>
   .filter-card {
     padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
   }
 
   .filter-grid {
@@ -332,7 +432,8 @@
   }
 
   .filter-grid .field {
-    min-width: 155px;
+    flex: 1 1 155px;
+    min-width: 140px;
   }
 
   .quick-range {
@@ -340,6 +441,15 @@
     gap: 6px;
     flex-wrap: wrap;
     margin-left: auto;
+  }
+
+  .filter-error {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--danger);
   }
 
   .state-box {
@@ -351,21 +461,66 @@
 
   .split-view {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
 
-  .trx-num {
+  .trx-main-cell {
+    min-width: 0;
+  }
+
+  .trx-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .trx-select-btn {
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    margin: -4px -2px;
+    min-height: 24px;
     font-weight: 700;
     font-size: var(--text-xs);
     color: var(--text-primary);
+    text-align: start;
+    white-space: nowrap;
+    border-radius: var(--radius-sm);
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+    transition: text-decoration-color 120ms ease, color 120ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .trx-select-btn:hover {
+      color: var(--accent);
+      text-decoration-color: currentColor;
+    }
+  }
+
+  .trx-select-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .trx-time {
     font-size: var(--text-xs);
     color: var(--text-muted);
     margin-top: 2px;
+  }
+
+  .mobile-only-badge,
+  .trx-mobile-meta {
+    display: none;
+  }
+
+  .wrap-word {
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .detail-panel {
@@ -375,20 +530,27 @@
     gap: var(--space-4);
     position: sticky;
     top: var(--space-4);
+    min-width: 0;
   }
 
   .detail-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: var(--space-2);
     padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--border);
   }
 
+  .detail-head-info {
+    min-width: 0;
+  }
+
   .detail-number {
     font-weight: 700;
     font-size: var(--text-base);
+    line-height: 1.3;
   }
 
   .detail-date {
@@ -407,7 +569,8 @@
   .meta-row {
     display: flex;
     justify-content: space-between;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .meta-label {
@@ -415,11 +578,16 @@
     flex-shrink: 0;
   }
 
+  .meta-value {
+    min-width: 0;
+    text-align: end;
+  }
+
   .section-label {
     font-size: var(--text-xs);
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     color: var(--text-muted);
     margin-bottom: var(--space-2);
   }
@@ -498,6 +666,37 @@
     }
     .detail-panel {
       position: static;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .quick-range {
+      margin-left: 0;
+      width: 100%;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .col-desktop {
+      display: none;
+    }
+
+    .mobile-only-badge {
+      display: inline-flex;
+    }
+
+    .trx-mobile-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+    }
+
+    .meta-value {
+      text-align: start;
     }
   }
 </style>

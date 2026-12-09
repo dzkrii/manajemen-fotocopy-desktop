@@ -308,12 +308,10 @@
     border: 1px solid var(--border);
     background: var(--bg-subtle);
     cursor: pointer;
-    user-select: none;
     min-width: 0;
     transition:
       border-color 140ms var(--ease-out),
-      background-color 140ms var(--ease-out),
-      transform 110ms var(--ease-out);
+      background-color 140ms var(--ease-out);
   }
 
   .theme-option-system {
@@ -323,8 +321,17 @@
     padding: 10px;
   }
 
-  .theme-option:active {
-    transform: scale(0.985);
+  @media (prefers-reduced-motion: no-preference) {
+    .theme-option {
+      transition:
+        border-color 140ms var(--ease-out),
+        background-color 140ms var(--ease-out),
+        transform 120ms var(--ease-out);
+    }
+
+    .theme-option:active {
+      transform: scale(0.98);
+    }
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -525,7 +532,7 @@
   }
 
   .option-desc {
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     color: var(--text-secondary);
     line-height: 1.4;
   }

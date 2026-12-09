@@ -307,7 +307,7 @@
         disabled={anyCloudActionBusy || loadingList}
       >
         <Icon name="cloud" size={14} />
-        {backingUpNow ? "Mencadangkan..." : "Cadangkan sekarang"}
+        {backingUpNow ? "Mencadangkan…" : "Cadangkan Sekarang"}
       </button>
     {/if}
   </div>
@@ -315,7 +315,7 @@
   {#if statusError}
     <ErrorBanner message={statusError} onretry={refresh} />
   {:else if loadingStatus && !status}
-    <div class="state-box">Memeriksa status Google Drive...</div>
+    <div class="state-box" role="status">Memeriksa status Google Drive…</div>
   {:else if status && !status.configured}
     <div class="info-panel">
       <div class="info-panel-text">
@@ -365,7 +365,7 @@
       {/if}
 
       {#if signInError}
-        <ErrorBanner message={signInError} />
+        <ErrorBanner message={signInError} onretry={handleSignIn} />
       {/if}
     </div>
   {:else if status && status.signedIn}
@@ -385,7 +385,7 @@
           disabled={anyCloudActionBusy}
         >
           <Icon name="logout" size={14} />
-          {signingOut ? "Keluar..." : "Keluar"}
+          {signingOut ? "Keluar…" : "Keluar"}
         </button>
       </div>
 
@@ -436,11 +436,11 @@
     {#if listError}
       <ErrorBanner message={listError} onretry={loadCloudBackups} />
     {:else if loadingList}
-      <div class="state-box">Memuat daftar cadangan di Google Drive...</div>
+      <div class="state-box" role="status">Memuat daftar cadangan di Google Drive…</div>
     {:else if cloudBackups.length === 0}
       <EmptyState
         title="Belum ada cadangan di Google Drive"
-        description="Klik 'Cadangkan sekarang' untuk menyimpan salinan database toko pertama ke Google Drive Anda."
+        description="Pilih 'Cadangkan Sekarang' untuk menyimpan salinan database toko pertama ke Google Drive Anda."
       >
         {#snippet action()}
           <button
@@ -450,17 +450,17 @@
             disabled={anyCloudActionBusy}
           >
             <Icon name="cloud" size={14} />
-            {backingUpNow ? "Mencadangkan..." : "Cadangkan sekarang"}
+            {backingUpNow ? "Mencadangkan…" : "Cadangkan Sekarang"}
           </button>
         {/snippet}
       </EmptyState>
     {:else}
-      <div class="cloud-list-wrap">
-        <ul class="cloud-list" aria-label="Daftar cadangan di Google Drive">
+      <div class="cloud-list-wrap" role="region" aria-label="Daftar cadangan Google Drive">
+        <ul class="cloud-list">
           {#each cloudBackups as backup (backup.id)}
             <li class="cloud-item">
               <div class="cloud-item-info">
-                <div class="mono cloud-item-name wrap-anywhere" title={backup.name}>
+                <div class="mono cloud-item-name wrap-anywhere">
                   {backup.name}
                 </div>
                 <div class="cloud-item-meta tabular">
@@ -473,6 +473,7 @@
                 <button
                   type="button"
                   class="btn btn-secondary btn-sm"
+                  aria-label={`Pulihkan cadangan ${backup.name}`}
                   onclick={() => (restoreTarget = backup)}
                   disabled={anyCloudActionBusy}
                 >
@@ -481,6 +482,7 @@
                 <button
                   type="button"
                   class="btn btn-danger-outline btn-sm"
+                  aria-label={`Hapus cadangan ${backup.name}`}
                   onclick={() => (deleteTarget = backup)}
                   disabled={anyCloudActionBusy}
                 >
@@ -501,7 +503,7 @@
   message={restoreTarget
     ? `Seluruh data saat ini akan diganti dengan cadangan "${restoreTarget.name}" (${formatDateTime(restoreTarget.createdAt)}). Cadangan pengaman lokal dari data saat ini akan dibuat otomatis sebelum data ditimpa.`
     : ""}
-  confirmLabel="Ya, Pulihkan Data"
+  confirmLabel="Pulihkan Data"
   danger={true}
   busy={restoring}
   onconfirm={handleConfirmRestore}
@@ -516,7 +518,7 @@
   message={deleteTarget
     ? `Cadangan "${deleteTarget.name}" (${formatDateTime(deleteTarget.createdAt)}) akan dihapus permanen dari Google Drive. Data lokal di komputer ini tidak berubah.`
     : ""}
-  confirmLabel="Ya, Hapus"
+  confirmLabel="Hapus Cadangan"
   danger={true}
   busy={deleting}
   onconfirm={handleConfirmDelete}
@@ -707,11 +709,11 @@
   }
 
   .account-label {
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-muted);
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.05em;
   }
 
   .account-email {
@@ -754,13 +756,36 @@
     width: 42px;
     height: 24px;
     padding: 0;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-muted);
     border-radius: var(--radius-full);
-    background: var(--bg-hover);
+    background: var(--text-muted);
     flex-shrink: 0;
     transition:
       background-color 150ms var(--ease-out),
       border-color 150ms var(--ease-out);
+  }
+
+  .toggle-switch::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+  }
+
+  :global(:root[data-theme="gelap"]) .toggle-switch:not(.checked),
+  :global(:root[data-theme="malam"]) .toggle-switch:not(.checked) {
+    background: var(--bg-app);
+    border-color: var(--text-muted);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .toggle-switch:not(.checked) {
+      background: var(--bg-app);
+      border-color: var(--text-muted);
+    }
   }
 
   .toggle-switch.checked {
@@ -782,7 +807,12 @@
     border-radius: 9999px;
     background: var(--switch-thumb);
     box-shadow: var(--shadow-sm);
-    transition: transform 150ms var(--ease-out);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .toggle-thumb {
+      transition: transform 150ms var(--ease-out);
+    }
   }
 
   .toggle-switch.checked .toggle-thumb {
@@ -828,6 +858,7 @@
   .cloud-list-wrap {
     max-height: 440px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--bg-surface);
@@ -874,7 +905,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text-secondary);
   }
 
