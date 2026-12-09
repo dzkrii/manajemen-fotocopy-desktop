@@ -16,6 +16,11 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+  import Pager from "$lib/components/Pager.svelte";
+
+  const STOCK_PAGE_SIZE = 25;
+  const MOVEMENTS_PAGE_SIZE = 15;
+  const MOVEMENTS_FETCH_LIMIT = 500;
 
   const storeDisplayName = $derived(
     settingsStore.settings.storeName.trim() || "Toko Fotocopy",
@@ -30,7 +35,9 @@
   let searchQuery = $state("");
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let onlyLowStock = $state(false);
+  let stockPage = $state(1);
   let movementFilterItemId = $state("");
+  let movementsPage = $state(1);
 
   // Add/Edit item modal
   let itemModalOpen = $state(false);
@@ -75,14 +82,36 @@
       JSON.stringify({ type: moveType, qty: moveQty, note: moveNote }) !== moveInitialSnapshot,
   );
 
+  const sortedItems = $derived.by(() =>
+    [...items].sort((a, b) => {
+      if (a.isLow !== b.isLow) return a.isLow ? -1 : 1;
+      return a.name.localeCompare(b.name, "id-ID", { sensitivity: "base" });
+    }),
+  );
+
+  const alphabeticalItems = $derived.by(() =>
+    [...items].sort((a, b) => a.name.localeCompare(b.name, "id-ID", { sensitivity: "base" })),
+  );
+
   const filteredItems = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
+    return sortedItems.filter((item) => {
       if (onlyLowStock && !item.isLow) return false;
       if (!q) return true;
       return item.name.toLowerCase().includes(q) || item.unit.toLowerCase().includes(q);
     });
   });
+
+  const pagedItems = $derived(
+    filteredItems.slice((stockPage - 1) * STOCK_PAGE_SIZE, stockPage * STOCK_PAGE_SIZE),
+  );
+
+  const pagedMovements = $derived(
+    movements.slice(
+      (movementsPage - 1) * MOVEMENTS_PAGE_SIZE,
+      movementsPage * MOVEMENTS_PAGE_SIZE,
+    ),
+  );
 
   const movePreviewQty = $derived.by(() => {
     if (!moveTarget || !Number.isFinite(moveQty)) return null;
@@ -98,7 +127,7 @@
     try {
       const [stockList, movList] = await Promise.all([
         api.stockList(),
-        api.stockMovementsList(movementFilterItemId || undefined, 60),
+        api.stockMovementsList(movementFilterItemId || undefined, MOVEMENTS_FETCH_LIMIT),
       ]);
       items = stockList;
       movements = movList;
@@ -112,12 +141,85 @@
   async function reloadMovements() {
     movementsError = null;
     try {
-      movements = await api.stockMovementsList(movementFilterItemId || undefined, 60);
+      movements = await api.stockMovementsList(
+        movementFilterItemId || undefined,
+        MOVEMENTS_FETCH_LIMIT,
+      );
     } catch (err) {
       const msg = extractErrorMessage(err);
       movementsError = msg;
       toast.error("Gagal memuat riwayat stok", msg);
     }
+  }
+
+  function setLowStockFilter(next: boolean) {
+    if (onlyLowStock === next) return;
+    onlyLowStock = next;
+    stockPage = 1;
+  }
+
+  function clearSearch() {
+    searchQuery = "";
+    stockPage = 1;
+    searchInputEl?.focus();
+  }
+
+  function resetStockFilters() {
+    searchQuery = "";
+    onlyLowStock = false;
+    stockPage = 1;
+  }
+
+  async function handleMovementFilterChange() {
+    movementsPage = 1;
+    await reloadMovements();
+  }
+
+  async function resetMovementFilter() {
+    movementFilterItemId = "";
+    movementsPage = 1;
+    await reloadMovements();
+  }
+
+  type ScrollState = { scrollable: boolean; left: boolean; right: boolean };
+  let stockScroll = $state<ScrollState>({ scrollable: false, left: false, right: false });
+  let movScroll = $state<ScrollState>({ scrollable: false, left: false, right: false });
+
+  /**
+   * Track horizontal overflow on table scroll containers so narrow viewports
+   * get a clear edge fade and scroll hint when columns extend past the fold.
+   */
+  function scrollCue(
+    node: HTMLElement,
+    params: { onChange: (state: ScrollState) => void; trigger: unknown },
+  ) {
+    let currentParams = params;
+
+    function sync() {
+      const scrollable = node.scrollWidth > node.clientWidth + 1;
+      const left = scrollable && node.scrollLeft > 1;
+      const right = scrollable && node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
+      currentParams.onChange({ scrollable, left, right });
+    }
+
+    const ro = new ResizeObserver(sync);
+    ro.observe(node);
+    const table = node.querySelector("table");
+    if (table) ro.observe(table);
+
+    node.addEventListener("scroll", sync, { passive: true });
+    queueMicrotask(sync);
+
+    return {
+      update(nextParams: { onChange: (state: ScrollState) => void; trigger: unknown }) {
+        currentParams = nextParams;
+        queueMicrotask(sync);
+      },
+      destroy() {
+        ro.disconnect();
+        node.removeEventListener("scroll", sync);
+      },
+    };
   }
 
   onMount(() => {
@@ -127,7 +229,7 @@
   function handleLowFilterKeydown(e: KeyboardEvent) {
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
-      onlyLowStock = !onlyLowStock;
+      setLowStockFilter(!onlyLowStock);
       const nextBtn = (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(
         `button[aria-checked="true"]`,
       );
@@ -304,6 +406,7 @@
         `Stok saat ini: ${formatQty(updated.qty)} ${updated.unit}`,
       );
       moveModalOpen = false;
+      movementsPage = 1;
       await loadAll();
     } catch (err) {
       moveError = extractErrorMessage(err);
@@ -349,42 +452,46 @@
       <p class="low-notice-text">
         Ada <span class="tabular">{lowCount}</span> item stok menipis (sama atau di bawah batas minimum).
       </p>
-      <button
-        type="button"
-        class="btn-tactile btn-tactile-secondary btn-tactile-compact"
-        aria-pressed={onlyLowStock}
-        onclick={() => (onlyLowStock = !onlyLowStock)}
-      >
-        {onlyLowStock ? "Tampilkan semua" : "Lihat stok menipis"}
-      </button>
     </div>
   {/if}
 
   <div class="toolbar">
-    <div class="search-well">
-      <Icon name="search" size={16} />
-      <label class="sr-only" for="stok-search">Cari item stok</label>
-      <input
-        bind:this={searchInputEl}
-        id="stok-search"
-        type="text"
-        class="search-input"
-        placeholder="Cari barang atau satuan…"
-        bind:value={searchQuery}
-      />
-      {#if searchQuery}
-        <button
-          type="button"
-          class="search-clear touch-target"
-          aria-label="Hapus pencarian"
-          onclick={() => {
-            searchQuery = "";
-            searchInputEl?.focus();
+    <div class="toolbar-search">
+      <div class="search-well">
+        <Icon name="search" size={16} />
+        <label class="sr-only" for="stok-search">Cari item stok</label>
+        <input
+          bind:this={searchInputEl}
+          id="stok-search"
+          type="text"
+          class="search-input"
+          placeholder="Cari barang atau satuan…"
+          bind:value={searchQuery}
+          oninput={() => {
+            stockPage = 1;
           }}
-        >
-          <Icon name="close" size={14} />
-        </button>
-      {/if}
+        />
+        {#if searchQuery}
+          <button
+            type="button"
+            class="search-clear touch-target"
+            aria-label="Hapus pencarian"
+            onclick={clearSearch}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        {/if}
+      </div>
+
+      <p class="result-count tabular" role="status" aria-live="polite">
+        {#if !loading && !error}
+          {#if searchQuery.trim() || onlyLowStock}
+            {filteredItems.length} dari {items.length} barang
+          {:else}
+            {items.length} barang
+          {/if}
+        {/if}
+      </p>
     </div>
 
     <div class="segmented" use:segmentedIndicator role="radiogroup" aria-label="Filter status stok">
@@ -394,7 +501,7 @@
         aria-checked={!onlyLowStock}
         tabindex={!onlyLowStock ? 0 : -1}
         class={["segmented-option touch-target", !onlyLowStock && "active"]}
-        onclick={() => (onlyLowStock = false)}
+        onclick={() => setLowStockFilter(false)}
         onkeydown={handleLowFilterKeydown}
       >
         Semua
@@ -405,7 +512,7 @@
         aria-checked={onlyLowStock}
         tabindex={onlyLowStock ? 0 : -1}
         class={["segmented-option touch-target", onlyLowStock && "active"]}
-        onclick={() => (onlyLowStock = true)}
+        onclick={() => setLowStockFilter(true)}
         onkeydown={handleLowFilterKeydown}
       >
         Stok menipis
@@ -447,10 +554,7 @@
           <button
             type="button"
             class="btn btn-secondary"
-            onclick={() => {
-              searchQuery = "";
-              onlyLowStock = false;
-            }}
+            onclick={resetStockFilters}
           >
             Reset filter
           </button>
@@ -462,72 +566,124 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <!-- Scrollable table without forced focusable children keeps keyboard scrolling accessible -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="tactile-table-wrap" role="region" aria-label="Tabel daftar stok barang" tabindex="0">
-      <table class="tactile-table">
-        <caption class="sr-only">Daftar stok barang dan batas minimum</caption>
-        <thead>
-          <tr>
-            <th scope="col">Nama barang</th>
-            <th scope="col">Stok saat ini</th>
-            <th scope="col">Batas min.</th>
-            <th scope="col">Status</th>
-            <th scope="col" class="actions-col">Aksi</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each filteredItems as item (item.id)}
-            <tr>
-              <td class="primary-cell">
-                <span class="cell-truncate" title={item.name}>{item.name}</span>
-              </td>
-              <td class="tabular">{formatQty(item.qty)} {item.unit}</td>
-              <td class="tabular">{formatQty(item.minQty)} {item.unit}</td>
-              <td>
-                <span class={["status-cell", item.isLow ? "status-warning" : "status-success"]}>
-                  <span class="status-dot" aria-hidden="true"></span>
-                  <span>{item.isLow ? "Stok menipis" : "Aman"}</span>
-                </span>
-              </td>
-              <td class="actions-col">
-                <div class="row-actions">
-                  <button
-                    type="button"
-                    class="row-pill row-pill-icon touch-target"
-                    onclick={() => openMove(item, "in")}
-                  >
-                    <Icon name="plus" size={14} />
-                    <span>Masuk</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="row-pill touch-target"
-                    onclick={() => openMove(item, "adjust")}
-                  >
-                    Koreksi
-                  </button>
-                  <button
-                    type="button"
-                    class="row-pill touch-target"
-                    onclick={() => openEditItem(item)}
-                  >
-                    Ubah
-                  </button>
-                  <button
-                    type="button"
-                    class="row-icon-danger touch-target"
-                    aria-label={`Hapus ${item.name}`}
-                    onclick={() => (deleteTarget = item)}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+    <div class="table-block">
+      <div
+        class={[
+          "table-scroll-shell",
+          stockScroll.scrollable && "is-scrollable",
+          stockScroll.left && "can-scroll-left",
+          stockScroll.right && "can-scroll-right",
+        ]}
+      >
+        <!-- Scrollable table without focusable children keeps keyboard scrolling accessible -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <div
+          class="tactile-table-wrap"
+          role="region"
+          aria-label="Tabel daftar stok barang"
+          tabindex="0"
+          use:scrollCue={{ onChange: (s) => (stockScroll = s), trigger: pagedItems }}
+        >
+          <table class="tactile-table">
+            <caption class="sr-only">Daftar stok barang dan batas minimum</caption>
+            <thead>
+              <tr>
+                <th scope="col">Nama barang</th>
+                <th scope="col">Stok saat ini</th>
+                <th scope="col">Batas min.</th>
+                <th scope="col" class="actions-col">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each pagedItems as item (item.id)}
+                <tr>
+                  <td class="primary-cell">
+                    <span class="cell-truncate" title={item.name}>{item.name}</span>
+                  </td>
+                  <td class="tabular">
+                    <div class="stock-qty-cell">
+                      <span>{formatQty(item.qty)} {item.unit}</span>
+                      {#if item.isLow}
+                        <span class="status-cell status-warning">
+                          <span class="status-dot" aria-hidden="true"></span>
+                          <span>Stok menipis</span>
+                        </span>
+                      {/if}
+                    </div>
+                  </td>
+                  <td class="tabular">{formatQty(item.minQty)} {item.unit}</td>
+                  <td class="actions-col">
+                    <div class="row-actions">
+                      <button
+                        type="button"
+                        class="row-pill row-pill-icon touch-target"
+                        aria-label={`Masuk stok ${item.name}`}
+                        title={`Catat stok masuk ${item.name}`}
+                        onclick={() => openMove(item, "in")}
+                      >
+                        <Icon name="plus" size={14} />
+                        <span>Masuk</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="row-icon-btn touch-target"
+                        aria-label={`Koreksi stok ${item.name}`}
+                        title={`Koreksi stok ${item.name}`}
+                        onclick={() => openMove(item, "adjust")}
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.5"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                          style="flex-shrink: 0;"
+                        >
+                          <path d="M4 7h7" />
+                          <path d="M15 7h5" />
+                          <circle cx="13" cy="7" r="2" />
+                          <path d="M4 17h4" />
+                          <path d="M12 17h8" />
+                          <circle cx="10" cy="17" r="2" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        class="row-icon-btn touch-target"
+                        aria-label={`Ubah ${item.name}`}
+                        title={`Ubah ${item.name}`}
+                        onclick={() => openEditItem(item)}
+                      >
+                        <Icon name="edit" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        class="row-icon-btn row-icon-danger touch-target"
+                        aria-label={`Hapus ${item.name}`}
+                        title={`Hapus ${item.name}`}
+                        onclick={() => (deleteTarget = item)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p class="table-scroll-hint">Geser tabel ke samping untuk melihat semua kolom.</p>
+      <Pager
+        bind:page={stockPage}
+        total={filteredItems.length}
+        pageSize={STOCK_PAGE_SIZE}
+        label="barang stok"
+      />
     </div>
   {/if}
 
@@ -536,7 +692,17 @@
     <div class="mov-header">
       <div class="mov-head-text">
         <h2 class="mov-title">Riwayat pergerakan stok</h2>
-        <p class="mov-sub">60 pergerakan terbaru (masuk, keluar transaksi, dan koreksi).</p>
+        <p class="mov-sub">
+          {#if loading}
+            Catatan masuk, keluar transaksi, dan koreksi stok.
+          {:else if movements.length >= MOVEMENTS_FETCH_LIMIT}
+            Menampilkan {MOVEMENTS_FETCH_LIMIT} pergerakan terbaru dari filter ini (masuk, keluar transaksi, dan koreksi).
+          {:else if movements.length > 0}
+            Menampilkan {movements.length} pergerakan{movementFilterItemId ? " dari filter ini" : ""} (masuk, keluar transaksi, dan koreksi).
+          {:else}
+            Catatan masuk, keluar transaksi, dan koreksi stok.
+          {/if}
+        </p>
       </div>
       <div class="mov-filter">
         <label class="sr-only" for="mov-item-filter">Filter barang</label>
@@ -545,10 +711,10 @@
             id="mov-item-filter"
             class="tactile-select-trigger"
             bind:value={movementFilterItemId}
-            onchange={reloadMovements}
+            onchange={handleMovementFilterChange}
           >
             <option value="">Semua barang</option>
-            {#each items as item (item.id)}
+            {#each alphabeticalItems as item (item.id)}
               <option value={item.id}>{item.name}</option>
             {/each}
           </select>
@@ -582,10 +748,7 @@
             <button
               type="button"
               class="btn btn-secondary"
-              onclick={() => {
-                movementFilterItemId = "";
-                reloadMovements();
-              }}
+              onclick={resetMovementFilter}
             >
               Tampilkan semua barang
             </button>
@@ -593,67 +756,93 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <!-- Scrollable table without focusable children needs tabindex="0" for keyboard scrolling (WCAG 2.1.1) -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div class="tactile-table-wrap" role="region" aria-label="Tabel riwayat pergerakan stok" tabindex="0">
-        <table class="tactile-table">
-          <caption class="sr-only">Riwayat 60 pergerakan stok terbaru</caption>
-          <thead>
-            <tr>
-              <th scope="col">Waktu</th>
-              <th scope="col">Barang</th>
-              <th scope="col">Jenis</th>
-              <th scope="col">Jumlah</th>
-              <th scope="col">Catatan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each movements as mov (mov.id)}
-              {@const stk = itemMap.get(mov.stockItemId)}
-              {@const itemLabel = stk ? stk.name : mov.stockItemId}
-              <tr>
-                <td class="primary-cell tabular">{formatDateTime(mov.createdAt)}</td>
-                <td>
-                  <span class="cell-truncate" title={itemLabel}>{itemLabel}</span>
-                </td>
-                <td>
-                  <span
-                    class={[
-                      "status-cell",
-                      mov.type === "in"
-                        ? "status-success"
-                        : mov.type === "out"
-                          ? "status-neutral"
-                          : "status-warning",
-                    ]}
-                  >
-                    <span class="status-dot" aria-hidden="true"></span>
-                    <span>{movementTypeLabel(mov.type)}</span>
-                  </span>
-                </td>
-                <td class="tabular">
-                  {#if mov.type === "in"}
-                    +{formatQty(mov.qty)}
-                  {:else if mov.type === "out"}
-                    -{formatQty(mov.qty)}
-                  {:else}
-                    {mov.qty > 0 ? `+${formatQty(mov.qty)}` : formatQty(mov.qty)}
-                  {/if}
-                  {#if stk}
-                    {stk.unit}
-                  {/if}
-                </td>
-                <td>
-                  {#if mov.note}
-                    <span class="cell-truncate" title={mov.note}>{mov.note}</span>
-                  {:else}
-                    <span class="empty-dash">–</span>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+      <div class="table-block">
+        <div
+          class={[
+            "table-scroll-shell",
+            movScroll.scrollable && "is-scrollable",
+            movScroll.left && "can-scroll-left",
+            movScroll.right && "can-scroll-right",
+          ]}
+        >
+          <!-- Scrollable table without focusable children needs tabindex="0" for keyboard scrolling (WCAG 2.1.1) -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div
+            class="tactile-table-wrap"
+            role="region"
+            aria-label="Tabel riwayat pergerakan stok"
+            tabindex="0"
+            use:scrollCue={{ onChange: (s) => (movScroll = s), trigger: pagedMovements }}
+          >
+            <table class="tactile-table mov-table">
+              <caption class="sr-only">
+                Riwayat pergerakan stok terbaru ({movements.length} catatan)
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Waktu</th>
+                  <th scope="col">Barang</th>
+                  <th scope="col">Jenis</th>
+                  <th scope="col">Jumlah</th>
+                  <th scope="col">Catatan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each pagedMovements as mov (mov.id)}
+                  {@const stk = itemMap.get(mov.stockItemId)}
+                  {@const itemLabel = stk ? stk.name : mov.stockItemId}
+                  <tr>
+                    <td class="primary-cell tabular">{formatDateTime(mov.createdAt)}</td>
+                    <td>
+                      <span class="cell-truncate" title={itemLabel}>{itemLabel}</span>
+                    </td>
+                    <td>
+                      <span
+                        class={[
+                          "status-cell",
+                          mov.type === "in"
+                            ? "status-success"
+                            : mov.type === "out"
+                              ? "status-neutral"
+                              : "status-warning",
+                        ]}
+                      >
+                        <span class="status-dot" aria-hidden="true"></span>
+                        <span>{movementTypeLabel(mov.type)}</span>
+                      </span>
+                    </td>
+                    <td class="tabular">
+                      {#if mov.type === "in"}
+                        +{formatQty(mov.qty)}
+                      {:else if mov.type === "out"}
+                        -{formatQty(mov.qty)}
+                      {:else}
+                        {mov.qty > 0 ? `+${formatQty(mov.qty)}` : formatQty(mov.qty)}
+                      {/if}
+                      {#if stk}
+                        {stk.unit}
+                      {/if}
+                    </td>
+                    <td>
+                      {#if mov.note}
+                        <span class="cell-truncate" title={mov.note}>{mov.note}</span>
+                      {:else}
+                        <span class="empty-dash">–</span>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="table-scroll-hint">Geser tabel ke samping untuk melihat semua kolom.</p>
+        <Pager
+          bind:page={movementsPage}
+          total={movements.length}
+          pageSize={MOVEMENTS_PAGE_SIZE}
+          label="pergerakan stok"
+        />
       </div>
     {/if}
   </section>
@@ -1107,24 +1296,6 @@
     }
   }
 
-  .btn-tactile-secondary {
-    padding: 8px 12px;
-    background: var(--stok-btn-bg);
-    color: var(--text-primary);
-    box-shadow: var(--stok-btn-shadow);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .btn-tactile-secondary:hover:not(:disabled) {
-      background: var(--stok-btn-hover);
-    }
-  }
-
-  .btn-tactile-compact {
-    min-height: 32px;
-    padding: 6px 12px;
-  }
-
   .low-notice {
     display: flex;
     align-items: center;
@@ -1155,13 +1326,22 @@
     gap: var(--space-3);
   }
 
+  .toolbar-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1 1 300px;
+    min-width: 0;
+  }
+
   .search-well {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1 1 240px;
+    flex: 1 1 220px;
     min-width: 0;
-    max-width: 400px;
+    max-width: 360px;
     min-height: 36px;
     padding: 0 var(--space-2) 0 var(--space-3);
     border: none;
@@ -1169,6 +1349,14 @@
     background: var(--stok-well-bg);
     color: var(--text-muted);
     transition: background-color 150ms var(--ease-out);
+  }
+
+  .result-count {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-secondary);
+    white-space: nowrap;
   }
 
   .search-well:focus-within {
@@ -1357,6 +1545,110 @@
     }
   }
 
+  .table-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .table-scroll-shell {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .table-scroll-shell::before,
+  .table-scroll-shell::after {
+    content: "";
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    width: 24px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 150ms var(--ease-out);
+    z-index: 2;
+  }
+
+  .table-scroll-shell::before {
+    left: 1px;
+    border-top-left-radius: calc(var(--radius-md) - 1px);
+    border-bottom-left-radius: calc(var(--radius-md) - 1px);
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--text-primary) 10%, transparent),
+      transparent
+    );
+  }
+
+  .table-scroll-shell::after {
+    right: 1px;
+    border-top-right-radius: calc(var(--radius-md) - 1px);
+    border-bottom-right-radius: calc(var(--radius-md) - 1px);
+    background: linear-gradient(
+      to left,
+      color-mix(in srgb, var(--text-primary) 10%, transparent),
+      transparent
+    );
+  }
+
+  :global(:root[data-theme="gelap"]) .table-scroll-shell::before,
+  :global(:root[data-theme="malam"]) .table-scroll-shell::before {
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--bg-app) 80%, transparent),
+      transparent
+    );
+  }
+
+  :global(:root[data-theme="gelap"]) .table-scroll-shell::after,
+  :global(:root[data-theme="malam"]) .table-scroll-shell::after {
+    background: linear-gradient(
+      to left,
+      color-mix(in srgb, var(--bg-app) 80%, transparent),
+      transparent
+    );
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .table-scroll-shell::before {
+      background: linear-gradient(
+        to right,
+        color-mix(in srgb, var(--bg-app) 80%, transparent),
+        transparent
+      );
+    }
+
+    :global(:root:not([data-theme])) .table-scroll-shell::after {
+      background: linear-gradient(
+        to left,
+        color-mix(in srgb, var(--bg-app) 80%, transparent),
+        transparent
+      );
+    }
+  }
+
+  .table-scroll-shell.can-scroll-left::before {
+    opacity: 1;
+  }
+
+  .table-scroll-shell.can-scroll-right::after {
+    opacity: 1;
+  }
+
+  .table-scroll-hint {
+    display: none;
+    margin-top: 8px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-secondary);
+  }
+
+  .table-scroll-shell.is-scrollable + .table-scroll-hint {
+    display: block;
+  }
+
   .tactile-table-wrap {
     width: 100%;
     overflow-x: auto;
@@ -1382,7 +1674,7 @@
   .tactile-table th,
   .tactile-table td {
     height: 38px;
-    padding: 9px 14px;
+    padding: 9px 12px;
     text-align: left;
     vertical-align: middle;
     border-bottom: 0.5px solid var(--border);
@@ -1390,7 +1682,7 @@
   }
 
   .tactile-table td.actions-col {
-    padding: 6px 14px;
+    padding: 6px 12px;
   }
 
   .tactile-table th + th,
@@ -1437,12 +1729,29 @@
     vertical-align: bottom;
   }
 
+  @media screen and (max-width: 1180px) {
+    .cell-truncate {
+      max-width: 24ch;
+    }
+
+    .mov-table .cell-truncate {
+      max-width: 22ch;
+    }
+  }
+
   .tabular {
     font-variant-numeric: tabular-nums;
   }
 
   .empty-dash {
     color: var(--text-muted);
+  }
+
+  .stock-qty-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
   }
 
   .status-cell {
@@ -1460,16 +1769,16 @@
     flex-shrink: 0;
   }
 
-  .status-success {
-    color: var(--success);
-  }
-
   .status-warning {
     color: var(--warning);
   }
 
+  .status-success {
+    color: var(--success);
+  }
+
   .status-neutral {
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .actions-col {
@@ -1480,7 +1789,7 @@
   .row-actions {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 
   .row-pill {
@@ -1489,7 +1798,7 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    height: 24px;
+    height: 26px;
     padding: 0 10px;
     border: none;
     border-radius: var(--radius-full);
@@ -1526,40 +1835,54 @@
     }
   }
 
-  .row-icon-danger {
+  .row-icon-btn {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     border: none;
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-sm);
     background: transparent;
-    color: var(--danger);
+    color: var(--text-secondary);
     transition:
       transform 150ms var(--ease-out),
-      background-color 150ms var(--ease-out);
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out);
   }
 
-  .row-icon-danger:active {
+  .row-icon-btn:active {
     transform: scale(0.92);
   }
 
-  .row-icon-danger:focus-visible {
+  .row-icon-btn:focus-visible {
     outline: 2px solid var(--stok-focus-ring);
     outline-offset: 2px;
   }
 
   @media (hover: hover) and (pointer: fine) {
+    .row-icon-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+  }
+
+  .row-icon-danger {
+    color: var(--danger);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
     .row-icon-danger:hover {
       background: var(--danger-soft);
+      color: var(--danger);
     }
 
     :global(:root[data-theme="gelap"]) .row-icon-danger:hover,
     :global(:root[data-theme="malam"]) .row-icon-danger:hover {
       background: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
+      color: var(--danger);
     }
   }
 
@@ -1581,6 +1904,7 @@
   }
 
   .mov-head-text {
+    flex: 1 1 320px;
     min-width: 0;
   }
 
@@ -1839,8 +2163,7 @@
       line-height: 20px;
     }
 
-    .btn-tactile,
-    .btn-tactile-compact {
+    .btn-tactile {
       width: 100%;
       min-height: 44px;
       font-size: 15px;
@@ -1857,9 +2180,14 @@
       align-items: stretch;
     }
 
+    .toolbar-search {
+      flex: 0 0 auto;
+      justify-content: space-between;
+    }
+
     .search-well {
       max-width: none;
-      flex: 0 0 auto;
+      flex: 1 1 100%;
       min-height: 44px;
       background: var(--bg-surface);
       box-shadow: var(--stok-btn-shadow);
@@ -1907,14 +2235,6 @@
       min-height: 44px;
       font-size: 15px;
       line-height: 24px;
-    }
-
-    .tactile-table-wrap {
-      scrollbar-width: none;
-    }
-
-    .tactile-table-wrap::-webkit-scrollbar {
-      display: none;
     }
 
     .tactile-table th,
