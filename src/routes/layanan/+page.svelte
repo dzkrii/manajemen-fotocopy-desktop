@@ -18,16 +18,22 @@
     formatRupiah,
   } from "$lib/utils/format";
   import { toast } from "$lib/stores/toast.svelte";
+  import { settingsStore } from "$lib/stores/settings.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
 
+  const storeDisplayName = $derived(
+    settingsStore.settings.storeName.trim() || "Toko Fotocopy",
+  );
+
   let services = $state<Service[]>([]);
   let stockItems = $state<StockItem[]>([]);
   let includeInactive = $state(true);
   let searchQuery = $state("");
+  let searchInputEl = $state<HTMLInputElement | null>(null);
 
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -43,6 +49,8 @@
   let formTiers = $state<PriceTierInput[]>([]);
   let formUsage = $state<StockUsageInput[]>([]);
   let formError = $state<string | null>(null);
+  let invalidField = $state<string | null>(null);
+  let formEl = $state<HTMLFormElement | null>(null);
   let saving = $state(false);
 
   // Delete dialog state
@@ -93,6 +101,7 @@
     formTiers = [];
     formUsage = [];
     formError = null;
+    invalidField = null;
     formOpen = true;
   }
 
@@ -109,7 +118,15 @@
       qtyPerUnit: u.qtyPerUnit,
     }));
     formError = null;
+    invalidField = null;
     formOpen = true;
+  }
+
+  function focusInvalidField(fieldKey: string) {
+    invalidField = fieldKey;
+    queueMicrotask(() => {
+      formEl?.querySelector<HTMLElement>(`[data-field="${fieldKey}"]`)?.focus();
+    });
   }
 
   function addTierRow() {
@@ -137,41 +154,52 @@
 
   async function handleSave(e: Event) {
     e.preventDefault();
+    if (saving) return;
     formError = null;
+    invalidField = null;
 
     if (!formName.trim()) {
-      formError = "Nama layanan wajib diisi.";
+      formError = "Isi nama layanan terlebih dahulu.";
+      focusInvalidField("name");
       return;
     }
     if (!Number.isFinite(formPrice) || formPrice < 0) {
-      formError = "Harga dasar harus 0 atau lebih.";
+      formError = "Isi harga dasar 0 atau lebih.";
+      focusInvalidField("price");
       return;
     }
 
     const seenTierQty = new Set<number>();
-    for (const tier of formTiers) {
+    for (let i = 0; i < formTiers.length; i++) {
+      const tier = formTiers[i];
       if (!Number.isFinite(tier.minQty) || tier.minQty < 2) {
-        formError = "Minimal qty tier grosir harus minimal 2.";
+        formError = "Minimal qty tier grosir adalah 2.";
+        focusInvalidField(`tier-min-${i}`);
         return;
       }
       if (!Number.isFinite(tier.price) || tier.price < 0) {
         formError = "Harga tier tidak boleh negatif.";
+        focusInvalidField(`tier-price-${i}`);
         return;
       }
       if (seenTierQty.has(Math.round(tier.minQty))) {
-        formError = `Duplikat minimal qty tier (${tier.minQty}).`;
+        formError = `Minimal qty ${tier.minQty} sudah digunakan. Pilih angka lain.`;
+        focusInvalidField(`tier-min-${i}`);
         return;
       }
       seenTierQty.add(Math.round(tier.minQty));
     }
 
-    for (const usage of formUsage) {
+    for (let i = 0; i < formUsage.length; i++) {
+      const usage = formUsage[i];
       if (!usage.stockItemId) {
         formError = "Pilih barang stok pada pemakaian stok.";
+        focusInvalidField(`usage-stock-${i}`);
         return;
       }
       if (!Number.isFinite(usage.qtyPerUnit) || usage.qtyPerUnit <= 0) {
-        formError = "Qty pemakaian stok per unit harus lebih dari 0.";
+        formError = "Isi qty pemakaian stok per unit lebih dari 0.";
+        focusInvalidField(`usage-qty-${i}`);
         return;
       }
     }
@@ -223,6 +251,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>Layanan &amp; Harga — {storeDisplayName}</title>
+</svelte:head>
+
 <div class="page-shell">
   <header class="page-header">
     <div>
@@ -236,15 +268,30 @@
   </header>
 
   <section class="card toolbar">
-    <div class="search-wrap">
+    <div class="search-box">
       <Icon name="search" size={16} />
+      <label class="sr-only" for="layanan-search">Cari layanan</label>
       <input
-        type="search"
-        class="input"
-        placeholder="Cari nama layanan atau kategori..."
-        aria-label="Cari layanan"
+        bind:this={searchInputEl}
+        id="layanan-search"
+        type="text"
+        class="search-input"
+        placeholder="Cari nama layanan atau kategori…"
         bind:value={searchQuery}
       />
+      {#if searchQuery}
+        <button
+          type="button"
+          class="search-clear"
+          aria-label="Hapus pencarian"
+          onclick={() => {
+            searchQuery = "";
+            searchInputEl?.focus();
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      {/if}
     </div>
     <label class="checkbox-label">
       <input
@@ -259,16 +306,20 @@
   {#if error}
     <ErrorBanner message={error} onretry={loadData} />
   {:else if loading}
-    <div class="card state-box">Memuat daftar layanan...</div>
+    <div class="card state-box" role="status" aria-live="polite">Memuat daftar layanan…</div>
   {:else if filteredServices.length === 0}
     <EmptyState
-      title="Belum ada layanan"
-      description={searchQuery
-        ? "Tidak ada layanan yang cocok dengan kata kunci pencarian."
+      title={searchQuery.trim()
+        ? `Tidak ada hasil untuk "${searchQuery.trim()}"`
+        : "Belum ada layanan"}
+      description={searchQuery.trim()
+        ? !includeInactive
+          ? "Tidak ada layanan aktif yang cocok. Reset pencarian atau tampilkan layanan nonaktif."
+          : "Tidak ada layanan yang cocok dengan kata kunci pencarian."
         : "Tambahkan layanan pertama seperti Fotocopy A4, Print Warna, atau Jilid."}
     >
       {#snippet action()}
-        {#if searchQuery}
+        {#if searchQuery.trim()}
           <button type="button" class="btn btn-secondary btn-sm" onclick={() => (searchQuery = "")}>
             Reset Pencarian
           </button>
@@ -280,17 +331,18 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <div class="table-wrap">
+    <div class="table-wrap" role="region" aria-label="Tabel daftar layanan">
       <table class="table">
+        <caption class="sr-only">Daftar layanan dan tarif harga</caption>
         <thead>
           <tr>
-            <th>Layanan</th>
-            <th>Kategori</th>
-            <th class="num-col">Harga Dasar</th>
-            <th>Tier Grosir</th>
-            <th>Pemakaian Stok</th>
-            <th>Status</th>
-            <th class="actions-col">Aksi</th>
+            <th scope="col">Layanan</th>
+            <th scope="col">Kategori</th>
+            <th scope="col" class="num-col">Harga Dasar</th>
+            <th scope="col">Tier Grosir</th>
+            <th scope="col">Pemakaian Stok</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="actions-col">Aksi</th>
           </tr>
         </thead>
         <tbody>
@@ -369,17 +421,25 @@
 <Modal
   open={formOpen}
   title={editingId ? "Ubah Layanan" : "Tambah Layanan Baru"}
-  onclose={() => (formOpen = false)}
+  onclose={() => {
+    if (!saving) formOpen = false;
+  }}
   width="640px"
 >
-  <form id="service-form" class="form-stack" onsubmit={handleSave}>
+  <form id="service-form" bind:this={formEl} class="form-stack" onsubmit={handleSave} novalidate>
     <label class="field">
       <span class="field-label">Nama Layanan</span>
       <input
         type="text"
         class="input"
+        data-field="name"
         placeholder="Contoh: Fotocopy A4 Hitam Putih"
         bind:value={formName}
+        aria-invalid={invalidField === "name" ? "true" : undefined}
+        aria-describedby={invalidField === "name" && formError ? "service-form-error" : undefined}
+        oninput={() => {
+          if (invalidField === "name") invalidField = null;
+        }}
         required
       />
     </label>
@@ -405,7 +465,20 @@
 
       <label class="field">
         <span class="field-label">Harga Dasar (Rp)</span>
-        <input type="number" min="0" step="50" class="input tabular" bind:value={formPrice} required />
+        <input
+          type="number"
+          min="0"
+          step="50"
+          class="input tabular"
+          data-field="price"
+          bind:value={formPrice}
+          aria-invalid={invalidField === "price" ? "true" : undefined}
+          aria-describedby={invalidField === "price" && formError ? "service-form-error" : undefined}
+          oninput={() => {
+            if (invalidField === "price") invalidField = null;
+          }}
+          required
+        />
       </label>
     </div>
 
@@ -437,7 +510,13 @@
                   min="2"
                   step="1"
                   class="input tabular"
+                  data-field={`tier-min-${i}`}
                   bind:value={tier.minQty}
+                  aria-invalid={invalidField === `tier-min-${i}` ? "true" : undefined}
+                  aria-describedby={invalidField === `tier-min-${i}` && formError ? "service-form-error" : undefined}
+                  oninput={() => {
+                    if (invalidField === `tier-min-${i}`) invalidField = null;
+                  }}
                 />
               </label>
               <label class="field">
@@ -447,13 +526,19 @@
                   min="0"
                   step="50"
                   class="input tabular"
+                  data-field={`tier-price-${i}`}
                   bind:value={tier.price}
+                  aria-invalid={invalidField === `tier-price-${i}` ? "true" : undefined}
+                  aria-describedby={invalidField === `tier-price-${i}` && formError ? "service-form-error" : undefined}
+                  oninput={() => {
+                    if (invalidField === `tier-price-${i}`) invalidField = null;
+                  }}
                 />
               </label>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm remove-sub"
-                aria-label="Hapus tier"
+                aria-label={`Hapus tier baris ${i + 1}`}
                 onclick={() => removeTierRow(i)}
               >
                 <Icon name="trash" size={15} />
@@ -482,7 +567,16 @@
             <div class="sub-row">
               <label class="field">
                 <span class="field-label">Item Stok</span>
-                <select class="select" bind:value={usage.stockItemId}>
+                <select
+                  class="select"
+                  data-field={`usage-stock-${i}`}
+                  bind:value={usage.stockItemId}
+                  aria-invalid={invalidField === `usage-stock-${i}` ? "true" : undefined}
+                  aria-describedby={invalidField === `usage-stock-${i}` && formError ? "service-form-error" : undefined}
+                  onchange={() => {
+                    if (invalidField === `usage-stock-${i}`) invalidField = null;
+                  }}
+                >
                   {#each stockItems as stk (stk.id)}
                     <option value={stk.id}>{stk.name} ({stk.unit})</option>
                   {/each}
@@ -495,13 +589,19 @@
                   min="0.0001"
                   step="any"
                   class="input tabular"
+                  data-field={`usage-qty-${i}`}
                   bind:value={usage.qtyPerUnit}
+                  aria-invalid={invalidField === `usage-qty-${i}` ? "true" : undefined}
+                  aria-describedby={invalidField === `usage-qty-${i}` && formError ? "service-form-error" : undefined}
+                  oninput={() => {
+                    if (invalidField === `usage-qty-${i}`) invalidField = null;
+                  }}
                 />
               </label>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm remove-sub"
-                aria-label="Hapus pemakaian stok"
+                aria-label={`Hapus pemakaian stok baris ${i + 1}`}
                 onclick={() => removeUsageRow(i)}
               >
                 <Icon name="trash" size={15} />
@@ -513,7 +613,9 @@
     </div>
 
     {#if formError}
-      <ErrorBanner message={formError} />
+      <div id="service-form-error">
+        <ErrorBanner message={formError} />
+      </div>
     {/if}
   </form>
 
@@ -521,28 +623,37 @@
     <button
       type="button"
       class="btn btn-secondary"
-      onclick={() => (formOpen = false)}
-      disabled={saving}
+      onclick={() => {
+        if (!saving) formOpen = false;
+      }}
+      aria-disabled={saving ? "true" : undefined}
     >
       Batal
     </button>
-    <button type="submit" form="service-form" class="btn btn-primary" disabled={saving}>
-      {saving ? "Menyimpan..." : "Simpan Layanan"}
+    <button
+      type="submit"
+      form="service-form"
+      class="btn btn-primary"
+      aria-disabled={saving ? "true" : undefined}
+    >
+      {saving ? "Menyimpan…" : "Simpan Layanan"}
     </button>
   {/snippet}
 </Modal>
 
 <ConfirmDialog
   open={Boolean(deleteTarget)}
-  title="Hapus Layanan?"
+  title={deleteTarget ? `Hapus layanan "${deleteTarget.name}"?` : "Hapus layanan?"}
   message={deleteTarget
     ? `Layanan "${deleteTarget.name}" akan dihapus dari daftar aktif. Transaksi lama tetap aman tersimpan.`
     : ""}
-  confirmLabel="Ya, Hapus"
+  confirmLabel="Hapus Layanan"
   danger={true}
   busy={deleteBusy}
   onconfirm={handleDeleteConfirm}
-  oncancel={() => (deleteTarget = null)}
+  oncancel={() => {
+    if (!deleteBusy) deleteTarget = null;
+  }}
 />
 
 <style>
@@ -555,20 +666,78 @@
     gap: var(--space-3);
   }
 
-  .search-wrap {
+  .search-box {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1;
-    min-width: 220px;
+    flex: 1 1 220px;
+    min-width: 0;
     max-width: 420px;
+    min-height: 36px;
+    padding: 0 var(--space-2) 0 var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
     color: var(--text-muted);
+    transition:
+      border-color 120ms var(--ease-out),
+      box-shadow 120ms var(--ease-out);
+  }
+
+  .search-box:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .search-box:has(.search-input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    padding: 6px 0;
+  }
+
+  .search-input:focus {
+    outline: none;
+  }
+
+  .search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition:
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .search-clear:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
   }
 
   .checkbox-label {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-height: 36px;
     font-size: var(--text-sm);
     color: var(--text-secondary);
     cursor: pointer;
@@ -605,7 +774,7 @@
     max-width: 210px;
     white-space: normal;
     overflow-wrap: anywhere;
-    text-align: left;
+    text-align: start;
   }
 
   .text-muted {
@@ -619,7 +788,7 @@
   }
 
   .actions-col {
-    text-align: right;
+    text-align: end;
     white-space: nowrap;
   }
 
@@ -642,7 +811,7 @@
 
   .sub-section {
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     padding: var(--space-3);
     background: var(--bg-subtle);
     display: flex;
@@ -661,10 +830,12 @@
   .sub-title {
     font-size: var(--text-sm);
     font-weight: 700;
+    line-height: 1.3;
   }
 
   .sub-desc {
     font-size: var(--text-xs);
+    line-height: 1.45;
     color: var(--text-muted);
   }
 
@@ -683,7 +854,29 @@
 
   .remove-sub {
     color: var(--danger);
+    min-width: 36px;
     height: 36px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .remove-sub:hover:not(:disabled) {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+  }
+
+  :global(.modal-body) .input[aria-invalid="true"],
+  :global(.modal-body) .select[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
+  :global(.modal-footer) .btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  :global(.modal-footer) .btn[aria-disabled="true"]:active {
+    transform: none;
   }
 
   @media (max-width: 600px) {
