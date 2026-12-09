@@ -25,6 +25,19 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
+  import Pager from "$lib/components/Pager.svelte";
+
+  const PAGE_SIZE = 20;
+
+  const CATEGORY_DOT_COLOR: Record<ServiceCategory, string> = {
+    fotocopy: "var(--cat-fotocopy-fg)",
+    print: "var(--cat-print-fg)",
+    scan: "var(--cat-scan-fg)",
+    jilid: "var(--cat-jilid-fg)",
+    laminating: "var(--cat-laminating-fg)",
+    atk: "var(--cat-atk-fg)",
+    lainnya: "var(--text-muted)",
+  };
 
   const storeDisplayName = $derived(
     settingsStore.settings.storeName.trim() || "Toko Fotocopy",
@@ -33,8 +46,14 @@
   let services = $state<Service[]>([]);
   let stockItems = $state<StockItem[]>([]);
   let includeInactive = $state(true);
+  let selectedCategory = $state<"semua" | ServiceCategory>("semua");
   let searchQuery = $state("");
   let searchInputEl = $state<HTMLInputElement | null>(null);
+  let page = $state(1);
+
+  let tableWrapEl = $state<HTMLDivElement | null>(null);
+  let canScrollLeft = $state(false);
+  let canScrollRight = $state(false);
 
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -75,16 +94,92 @@
 
   const isFormDirty = $derived(formOpen && formSnapshot !== formInitialSnapshot);
 
+  const categoryCounts = $derived.by(() => {
+    const counts = new Map<ServiceCategory, number>();
+    for (const s of services) {
+      counts.set(s.category, (counts.get(s.category) ?? 0) + 1);
+    }
+    return counts;
+  });
+
+  const visibleCategories = $derived(
+    SERVICE_CATEGORIES.filter((cat) => (categoryCounts.get(cat.value) ?? 0) > 0),
+  );
+
+  const isFiltered = $derived(
+    searchQuery.trim().length > 0 || selectedCategory !== "semua",
+  );
+
   const filteredServices = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return services;
-    return services.filter(
-      (s) =>
+    return services.filter((s) => {
+      if (selectedCategory !== "semua" && s.category !== selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
         categoryLabel(s.category).toLowerCase().includes(q) ||
-        s.unit.toLowerCase().includes(q),
-    );
+        s.unit.toLowerCase().includes(q)
+      );
+    });
   });
+
+  const pagedServices = $derived(
+    filteredServices.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+  );
+
+  $effect(() => {
+    if (
+      selectedCategory !== "semua" &&
+      !loading &&
+      (categoryCounts.get(selectedCategory) ?? 0) === 0
+    ) {
+      selectedCategory = "semua";
+      page = 1;
+    }
+  });
+
+  function updateTableScrollState() {
+    if (!tableWrapEl) {
+      canScrollLeft = false;
+      canScrollRight = false;
+      return;
+    }
+    const { scrollLeft, scrollWidth, clientWidth } = tableWrapEl;
+    canScrollLeft = scrollLeft > 2;
+    canScrollRight = scrollLeft + clientWidth < scrollWidth - 2;
+  }
+
+  $effect(() => {
+    pagedServices;
+    const el = tableWrapEl;
+    if (!el) {
+      canScrollLeft = false;
+      canScrollRight = false;
+      return;
+    }
+    queueMicrotask(updateTableScrollState);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => updateTableScrollState());
+    ro.observe(el);
+    const tableEl = el.querySelector("table");
+    if (tableEl) ro.observe(tableEl);
+    return () => ro.disconnect();
+  });
+
+  function formatTiersTitle(tiers: Service["tiers"]): string {
+    return tiers.map((t) => `≥${t.minQty}: ${formatRupiah(t.price)}`).join(", ");
+  }
+
+  function formatUsageItem(usage: Service["stockUsage"][number]): string {
+    const stk = stockMap.get(usage.stockItemId);
+    return `${stk ? stk.name : "Stok"} × ${formatQty(usage.qtyPerUnit)}`;
+  }
+
+  function formatUsageTitle(usages: Service["stockUsage"]): string {
+    return usages.map((u) => formatUsageItem(u)).join(", ");
+  }
 
   async function loadData() {
     loading = true;
@@ -110,7 +205,20 @@
   function setStatusFilter(nextIncludeInactive: boolean) {
     if (includeInactive === nextIncludeInactive) return;
     includeInactive = nextIncludeInactive;
+    page = 1;
     loadData();
+  }
+
+  function setCategoryFilter(category: "semua" | ServiceCategory) {
+    if (selectedCategory === category) return;
+    selectedCategory = category;
+    page = 1;
+  }
+
+  function resetFilters() {
+    searchQuery = "";
+    selectedCategory = "semua";
+    page = 1;
   }
 
   function handleToggleKeydown(e: KeyboardEvent) {
@@ -319,29 +427,46 @@
   </header>
 
   <div class="toolbar">
-    <div class="search-well">
-      <Icon name="search" size={16} />
-      <label class="sr-only" for="layanan-search">Cari layanan</label>
-      <input
-        bind:this={searchInputEl}
-        id="layanan-search"
-        type="text"
-        class="search-input"
-        placeholder="Cari layanan atau kategori…"
-        bind:value={searchQuery}
-      />
-      {#if searchQuery}
-        <button
-          type="button"
-          class="search-clear touch-target"
-          aria-label="Hapus pencarian"
-          onclick={() => {
-            searchQuery = "";
-            searchInputEl?.focus();
+    <div class="toolbar-search-group">
+      <div class="search-well">
+        <Icon name="search" size={16} />
+        <label class="sr-only" for="layanan-search">Cari layanan</label>
+        <input
+          bind:this={searchInputEl}
+          id="layanan-search"
+          type="text"
+          class="search-input"
+          placeholder="Cari layanan atau kategori…"
+          value={searchQuery}
+          oninput={(e) => {
+            searchQuery = e.currentTarget.value;
+            page = 1;
           }}
-        >
-          <Icon name="close" size={14} />
-        </button>
+        />
+        {#if searchQuery}
+          <button
+            type="button"
+            class="search-clear touch-target"
+            aria-label="Hapus pencarian"
+            onclick={() => {
+              searchQuery = "";
+              page = 1;
+              searchInputEl?.focus();
+            }}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        {/if}
+      </div>
+
+      {#if !loading && !error && services.length > 0}
+        <span class="result-count tabular" aria-live="polite">
+          {#if isFiltered}
+            {filteredServices.length} dari {services.length} layanan
+          {:else}
+            {services.length} layanan
+          {/if}
+        </span>
       {/if}
     </div>
 
@@ -371,6 +496,38 @@
     </div>
   </div>
 
+  {#if !loading && !error && services.length > 0}
+    <div class="category-tabs" role="group" aria-label="Filter kategori layanan">
+      <button
+        type="button"
+        aria-pressed={selectedCategory === "semua"}
+        class={["cat-tab touch-target", selectedCategory === "semua" && "active"]}
+        onclick={() => setCategoryFilter("semua")}
+      >
+        <span>Semua</span>
+        <span class="tab-count tabular">{services.length}</span>
+      </button>
+
+      {#each visibleCategories as cat (cat.value)}
+        {@const active = selectedCategory === cat.value}
+        <button
+          type="button"
+          aria-pressed={active}
+          class={["cat-tab touch-target", active && "active"]}
+          onclick={() => setCategoryFilter(cat.value)}
+        >
+          <span
+            class="tab-dot"
+            style:background={CATEGORY_DOT_COLOR[cat.value]}
+            aria-hidden="true"
+          ></span>
+          <span>{cat.label}</span>
+          <span class="tab-count tabular">{categoryCounts.get(cat.value) ?? 0}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   {#if error}
     <ErrorBanner
       variant="empty"
@@ -385,20 +542,22 @@
     </div>
   {:else if filteredServices.length === 0}
     <EmptyState
-      icon={searchQuery.trim() ? "search" : "services"}
+      icon={isFiltered ? "search" : "services"}
       title={searchQuery.trim()
         ? `Tidak ada hasil untuk "${searchQuery.trim()}"`
-        : "Belum ada layanan."}
-      description={searchQuery.trim()
+        : selectedCategory !== "semua"
+          ? `Tidak ada layanan di kategori ${categoryLabel(selectedCategory)}`
+          : "Belum ada layanan."}
+      description={isFiltered
         ? !includeInactive
-          ? "Tidak ada layanan aktif yang cocok. Reset pencarian atau pilih Semua."
-          : "Tidak ada layanan yang cocok dengan kata kunci pencarian."
+          ? "Tidak ada layanan aktif yang cocok. Reset filter atau pilih Semua."
+          : "Tidak ada layanan yang cocok dengan filter atau pencarian saat ini."
         : "Tambahkan layanan pertama seperti Fotocopy A4, Print Warna, atau Jilid."}
     >
       {#snippet action()}
-        {#if searchQuery.trim()}
-          <button type="button" class="btn btn-secondary" onclick={() => (searchQuery = "")}>
-            Reset pencarian
+        {#if isFiltered}
+          <button type="button" class="btn btn-secondary" onclick={resetFilters}>
+            Reset filter
           </button>
         {:else}
           <button type="button" class="btn btn-primary" onclick={openCreate}>
@@ -408,91 +567,182 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <!-- Scrollable table without forced focusable children keeps keyboard scrolling accessible -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="tactile-table-wrap" role="region" aria-label="Tabel daftar layanan" tabindex="0">
-      <table class="tactile-table">
-        <caption class="sr-only">Daftar layanan dan tarif harga</caption>
-        <thead>
-          <tr>
-            <th scope="col">Layanan</th>
-            <th scope="col">Kategori</th>
-            <th scope="col">Harga dasar</th>
-            <th scope="col">Tier grosir</th>
-            <th scope="col">Pemakaian stok</th>
-            <th scope="col">Status</th>
-            <th scope="col" class="actions-col">Aksi</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each filteredServices as srv (srv.id)}
-            <tr class={!srv.active ? "inactive-row" : undefined}>
-              <td class="primary-cell">
-                <span class="cell-truncate" title={srv.name}>{srv.name}</span>
-              </td>
-              <td>{categoryLabel(srv.category)}</td>
-              <td class="tabular">{formatRupiah(srv.price)} / {srv.unit}</td>
-              <td>
-                {#if srv.tiers.length === 0}
-                  <span class="empty-dash">–</span>
-                {:else}
-                  <div class="chip-col">
-                    {#each srv.tiers as tier (tier.id)}
-                      <span class="tactile-badge tactile-badge-accent tabular">
-                        ≥{tier.minQty}: {formatRupiah(tier.price)}
-                      </span>
-                    {/each}
-                  </div>
-                {/if}
-              </td>
-              <td>
-                {#if srv.stockUsage.length === 0}
-                  <span class="empty-dash">–</span>
-                {:else}
-                  <div class="chip-col">
-                    {#each srv.stockUsage as usage (usage.id)}
-                      {@const stk = stockMap.get(usage.stockItemId)}
+    <div class="table-section">
+      <div class="table-scroll-shell">
+        <div
+          class={["scroll-shadow scroll-shadow-left", canScrollLeft && "visible"]}
+          aria-hidden="true"
+        ></div>
+        <div
+          class={["scroll-shadow scroll-shadow-right", canScrollRight && "visible"]}
+          aria-hidden="true"
+        ></div>
+        <!-- Scrollable table without forced focusable children keeps keyboard scrolling accessible -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <div
+          bind:this={tableWrapEl}
+          class="tactile-table-wrap"
+          role="region"
+          aria-label="Tabel daftar layanan"
+          tabindex="0"
+          onscroll={updateTableScrollState}
+        >
+          <table class="tactile-table">
+            <caption class="sr-only">Daftar layanan dan tarif harga</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="name-col">Layanan</th>
+                <th scope="col" class="cat-col">Kategori</th>
+                <th scope="col" class="price-col">Harga dasar</th>
+                <th scope="col" class="tier-col">Tier grosir</th>
+                <th scope="col" class="stock-col">Pemakaian stok</th>
+                <th scope="col" class="actions-col">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each pagedServices as srv (srv.id)}
+                {@const visibleTiers = srv.tiers.slice(0, 2)}
+                {@const extraTiers = Math.max(0, srv.tiers.length - 2)}
+                {@const visibleUsage = srv.stockUsage.slice(0, 2)}
+                {@const extraUsage = Math.max(0, srv.stockUsage.length - 2)}
+                <tr class={!srv.active ? "inactive-row" : undefined}>
+                  <td class="primary-cell name-col">
+                    <div class="service-cell">
                       <span
-                        class="tactile-badge tactile-badge-neutral tabular"
-                        title={stk ? `${stk.name} × ${formatQty(usage.qtyPerUnit)}` : undefined}
+                        class={["status-dot", srv.active ? "status-active" : "status-inactive"]}
+                        title={srv.active ? "Aktif" : "Nonaktif"}
+                        aria-hidden="true"
+                      ></span>
+                      <div class="service-name-wrap">
+                        <span class="service-name" title={srv.name}>{srv.name}</span>
+                        {#if !srv.active}
+                          <span class="status-tag-inactive">Nonaktif</span>
+                        {:else}
+                          <span class="sr-only">(Aktif)</span>
+                        {/if}
+                      </div>
+                    </div>
+                  </td>
+                  <td class="cat-col">{categoryLabel(srv.category)}</td>
+                  <td class="price-col tabular">{formatRupiah(srv.price)} / {srv.unit}</td>
+                  <td class="tier-col">
+                    {#if srv.tiers.length === 0}
+                      <span class="empty-dash">–</span>
+                    {:else}
+                      {@const tiersSummary = formatTiersTitle(srv.tiers)}
+                      <div class="chip-col" title={tiersSummary}>
+                        {#if visibleTiers.length === 1}
+                          {@const t0 = visibleTiers[0]}
+                          <span class="tactile-badge tactile-badge-accent tabular">
+                            ≥{t0.minQty}: {formatRupiah(t0.price)}
+                          </span>
+                        {:else}
+                          {@const t0 = visibleTiers[0]}
+                          {@const t1 = visibleTiers[1]}
+                          <span class="tactile-badge tactile-badge-accent tabular">
+                            ≥{t0.minQty}: {formatRupiah(t0.price)}
+                          </span>
+                          <div class="chip-tail">
+                            <span class="tactile-badge tactile-badge-accent tabular">
+                              ≥{t1.minQty}: {formatRupiah(t1.price)}
+                            </span>
+                            {#if extraTiers > 0}
+                              <span
+                                class="tactile-badge tactile-badge-more tabular"
+                                title={tiersSummary}
+                              >
+                                +{extraTiers} lagi
+                              </span>
+                            {/if}
+                          </div>
+                        {/if}
+                      </div>
+                    {/if}
+                  </td>
+                  <td class="stock-col">
+                    {#if srv.stockUsage.length === 0}
+                      <span class="empty-dash">–</span>
+                    {:else}
+                      {@const usageSummary = formatUsageTitle(srv.stockUsage)}
+                      <div class="chip-col" title={usageSummary}>
+                        {#if visibleUsage.length === 1}
+                          {@const u0 = visibleUsage[0]}
+                          {@const stk0 = stockMap.get(u0.stockItemId)}
+                          <span
+                            class="tactile-badge tactile-badge-neutral tabular"
+                            title={formatUsageItem(u0)}
+                          >
+                            <span class="badge-truncate">{stk0 ? stk0.name : "Stok"}</span>
+                            <span>× {formatQty(u0.qtyPerUnit)}</span>
+                          </span>
+                        {:else}
+                          {@const u0 = visibleUsage[0]}
+                          {@const stk0 = stockMap.get(u0.stockItemId)}
+                          {@const u1 = visibleUsage[1]}
+                          {@const stk1 = stockMap.get(u1.stockItemId)}
+                          <span
+                            class="tactile-badge tactile-badge-neutral tabular"
+                            title={formatUsageItem(u0)}
+                          >
+                            <span class="badge-truncate">{stk0 ? stk0.name : "Stok"}</span>
+                            <span>× {formatQty(u0.qtyPerUnit)}</span>
+                          </span>
+                          <div class="chip-tail">
+                            <span
+                              class={[
+                                "tactile-badge",
+                                "tactile-badge-neutral",
+                                "tabular",
+                                extraUsage > 0 && "has-more",
+                              ]}
+                              title={formatUsageItem(u1)}
+                            >
+                              <span class="badge-truncate">{stk1 ? stk1.name : "Stok"}</span>
+                              <span>× {formatQty(u1.qtyPerUnit)}</span>
+                            </span>
+                            {#if extraUsage > 0}
+                              <span
+                                class="tactile-badge tactile-badge-more tabular"
+                                title={usageSummary}
+                              >
+                                +{extraUsage} lagi
+                              </span>
+                            {/if}
+                          </div>
+                        {/if}
+                      </div>
+                    {/if}
+                  </td>
+                  <td class="actions-col">
+                    <div class="row-actions">
+                      <button
+                        type="button"
+                        class="table-icon-btn table-icon-edit touch-target"
+                        aria-label={`Ubah layanan ${srv.name}`}
+                        title={`Ubah layanan ${srv.name}`}
+                        onclick={() => openEdit(srv)}
                       >
-                        <span class="badge-truncate">{stk ? stk.name : "Stok"}</span>
-                        <span>× {formatQty(usage.qtyPerUnit)}</span>
-                      </span>
-                    {/each}
-                  </div>
-                {/if}
-              </td>
-              <td>
-                <span class={["status-cell", srv.active ? "status-active" : "status-inactive"]}>
-                  <span class="status-dot" aria-hidden="true"></span>
-                  <span>{srv.active ? "Aktif" : "Nonaktif"}</span>
-                </span>
-              </td>
-              <td class="actions-col">
-                <div class="row-actions">
-                  <button
-                    type="button"
-                    class="row-pill touch-target"
-                    onclick={() => openEdit(srv)}
-                  >
-                    Ubah
-                  </button>
-                  <button
-                    type="button"
-                    class="row-pill row-pill-danger touch-target"
-                    aria-label={`Hapus ${srv.name}`}
-                    onclick={() => (deleteTarget = srv)}
-                  >
-                    <Icon name="trash" size={14} />
-                    <span>Hapus</span>
-                  </button>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+                        <Icon name="edit" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        class="table-icon-btn table-icon-danger touch-target"
+                        aria-label={`Hapus layanan ${srv.name}`}
+                        title={`Hapus layanan ${srv.name}`}
+                        onclick={() => (deleteTarget = srv)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Pager bind:page total={filteredServices.length} pageSize={PAGE_SIZE} label="layanan" />
     </div>
   {/if}
 </div>
@@ -766,7 +1016,7 @@
 
 <style>
   .layanan-page {
-    --layanan-focus-ring: var(--text-muted);
+    --layanan-focus-ring: var(--focus-ring, var(--text-muted));
     --layanan-well-bg: var(--bg-hover);
     --layanan-well-focus: var(--bg-active);
     --layanan-modal-well-bg: var(--bg-hover);
@@ -927,13 +1177,21 @@
     gap: var(--space-3);
   }
 
+  .toolbar-search-group {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1 1 280px;
+    min-width: 0;
+  }
+
   .search-well {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1 1 240px;
+    flex: 1 1 220px;
     min-width: 0;
-    max-width: 400px;
+    max-width: 380px;
     min-height: 36px;
     padding: 0 var(--space-2) 0 var(--space-3);
     border: none;
@@ -941,6 +1199,86 @@
     background: var(--layanan-well-bg);
     color: var(--text-muted);
     transition: background-color 150ms var(--ease-out);
+  }
+
+  .result-count {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .category-tabs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cat-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--layanan-btn-bg);
+    box-shadow: var(--layanan-btn-shadow);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+    user-select: none;
+    transition:
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .cat-tab:active {
+    transform: scale(0.97);
+  }
+
+  .cat-tab:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .cat-tab:hover:not(.active) {
+      background: var(--layanan-btn-hover);
+      color: var(--text-primary);
+    }
+  }
+
+  .cat-tab.active {
+    background: var(--accent-soft);
+    color: var(--text-primary);
+    box-shadow:
+      0 0 0 1px var(--accent-border),
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 18%, transparent);
+  }
+
+  .tab-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    flex-shrink: 0;
+  }
+
+  .tab-count {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .cat-tab.active .tab-count {
+    color: var(--text-secondary);
   }
 
   .search-well:focus-within {
@@ -1109,6 +1447,54 @@
     }
   }
 
+  .table-section {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .table-scroll-shell {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .scroll-shadow {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    width: 24px;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 150ms var(--ease-out);
+  }
+
+  .scroll-shadow.visible {
+    opacity: 1;
+  }
+
+  .scroll-shadow-left {
+    left: 1px;
+    border-top-left-radius: var(--radius-md);
+    border-bottom-left-radius: var(--radius-md);
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--backdrop) 46%, transparent),
+      transparent
+    );
+  }
+
+  .scroll-shadow-right {
+    right: 1px;
+    border-top-right-radius: var(--radius-md);
+    border-bottom-right-radius: var(--radius-md);
+    background: linear-gradient(
+      to left,
+      color-mix(in srgb, var(--backdrop) 46%, transparent),
+      transparent
+    );
+  }
+
   .tactile-table-wrap {
     width: 100%;
     overflow-x: auto;
@@ -1133,24 +1519,15 @@
 
   .tactile-table th,
   .tactile-table td {
-    height: 38px;
-    padding: 9px 10px;
+    padding: 7px 10px;
     text-align: left;
     vertical-align: middle;
     border-bottom: 0.5px solid var(--border);
     white-space: nowrap;
   }
 
-  .tactile-table td.actions-col {
-    padding: 6px 10px;
-  }
-
-  .tactile-table th + th,
-  .tactile-table td + td {
-    border-left: 0.5px solid var(--border);
-  }
-
   .tactile-table th {
+    height: 38px;
     background: var(--bg-surface);
     color: var(--text-primary);
     font-size: 13px;
@@ -1159,7 +1536,22 @@
   }
 
   .tactile-table td {
+    height: 52px;
     color: var(--text-secondary);
+  }
+
+  .tactile-table td.name-col {
+    white-space: normal;
+    min-width: 155px;
+  }
+
+  .tactile-table td.actions-col {
+    padding: 6px 8px;
+  }
+
+  .tactile-table th + th,
+  .tactile-table td + td {
+    border-left: 0.5px solid var(--border);
   }
 
   .tactile-table td.primary-cell {
@@ -1185,23 +1577,74 @@
     }
   }
 
-  .inactive-row td {
-    opacity: 0.55;
+  .inactive-row td:not(.actions-col) {
+    color: var(--text-muted);
+    transition: color 150ms var(--ease-out);
+  }
+
+  .inactive-row td.primary-cell {
+    color: var(--text-secondary);
+  }
+
+  .inactive-row td:not(.actions-col) .tactile-badge {
+    opacity: 0.78;
     transition: opacity 150ms var(--ease-out);
   }
 
-  .inactive-row:hover td,
-  .inactive-row:focus-within td {
+  .inactive-row:hover td.primary-cell,
+  .inactive-row:focus-within td.primary-cell {
+    color: var(--text-primary);
+  }
+
+  .inactive-row:hover td:not(.actions-col) .tactile-badge,
+  .inactive-row:focus-within td:not(.actions-col) .tactile-badge {
     opacity: 1;
   }
 
-  .cell-truncate {
-    display: inline-block;
-    max-width: 24ch;
+  .service-cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .service-name-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .service-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 18px;
+    max-height: 36px;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .status-tag-inactive {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--radius-full);
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    box-shadow: 0 0 0 0.5px var(--border-strong);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
     white-space: nowrap;
-    vertical-align: bottom;
+    flex-shrink: 0;
   }
 
   .tabular {
@@ -1214,10 +1657,17 @@
 
   .chip-col {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .chip-tail {
+    display: inline-flex;
     align-items: center;
     gap: 4px;
-    max-width: 205px;
+    flex-wrap: nowrap;
+    max-width: 100%;
   }
 
   .tactile-badge {
@@ -1245,24 +1695,39 @@
     box-shadow: var(--layanan-btn-shadow);
   }
 
+  .tactile-badge-more {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    box-shadow: 0 0 0 0.5px var(--border-strong);
+    flex-shrink: 0;
+  }
+
   .badge-truncate {
     display: inline-block;
-    max-width: 13ch;
+    max-width: 12ch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .status-cell {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
+  .tactile-badge.has-more .badge-truncate {
+    max-width: 9ch;
+  }
+
+  @media (min-width: 1180px) {
+    .badge-truncate {
+      max-width: 16ch;
+    }
+
+    .tactile-badge.has-more .badge-truncate {
+      max-width: 12ch;
+    }
   }
 
   .status-dot {
     width: 8px;
     height: 8px;
+    margin-top: 5px;
     border-radius: var(--radius-full);
     background: currentColor;
     flex-shrink: 0;
@@ -1284,27 +1749,19 @@
   .row-actions {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .row-pill {
+  .table-icon-btn {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    height: 24px;
-    padding: 0 10px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
     border: none;
     border-radius: var(--radius-full);
-    background: var(--layanan-btn-bg);
-    color: var(--text-primary);
-    box-shadow: var(--layanan-btn-shadow);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 20px;
-    letter-spacing: -0.01em;
-    white-space: nowrap;
     user-select: none;
     transition:
       transform 150ms var(--ease-out),
@@ -1312,34 +1769,51 @@
       color 150ms var(--ease-out);
   }
 
-  .row-pill:active {
-    transform: scale(0.97);
+  .table-icon-btn:active {
+    transform: scale(0.92);
   }
 
-  .row-pill:focus-visible {
+  .table-icon-btn:focus-visible {
     outline: 2px solid var(--layanan-focus-ring);
     outline-offset: 2px;
   }
 
+  .table-icon-edit {
+    background: var(--layanan-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--layanan-btn-shadow);
+  }
+
   @media (hover: hover) and (pointer: fine) {
-    .row-pill:hover {
+    .table-icon-edit:hover {
       background: var(--layanan-btn-hover);
     }
   }
 
-  .row-pill-danger {
-    padding: 0 10px 0 8px;
+  .table-icon-danger {
+    background: transparent;
     color: var(--danger);
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .row-pill-danger:hover {
+    .table-icon-danger:hover {
       background: var(--danger-soft);
     }
 
-    :global(:root[data-theme="gelap"]) .row-pill-danger:hover,
-    :global(:root[data-theme="malam"]) .row-pill-danger:hover {
+    :global(:root[data-theme="gelap"]) .table-icon-danger:hover,
+    :global(:root[data-theme="malam"]) .table-icon-danger:hover {
       background: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
+    }
+  }
+
+  @media (max-width: 1160px) {
+    .tactile-table th,
+    .tactile-table td {
+      padding: 6px 8px;
+    }
+
+    .tactile-table td.actions-col {
+      padding: 6px;
     }
   }
 
@@ -1579,7 +2053,12 @@
     }
 
     .row-actions {
-      gap: 20px;
+      gap: 18px;
+    }
+
+    .cat-tab {
+      min-height: 44px;
+      padding: 6px 12px;
     }
   }
 
@@ -1612,6 +2091,13 @@
       align-items: stretch;
     }
 
+    .toolbar-search-group {
+      flex: 0 0 auto;
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-2);
+    }
+
     .search-well {
       max-width: none;
       flex: 0 0 auto;
@@ -1638,6 +2124,20 @@
       line-height: 24px;
     }
 
+    .result-count {
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .cat-tab {
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .tab-count {
+      font-size: 13px;
+    }
+
     .segmented {
       width: 100%;
       min-height: 42px;
@@ -1649,19 +2149,16 @@
       font-size: 14px;
     }
 
-    .tactile-table-wrap {
-      scrollbar-width: none;
-    }
-
-    .tactile-table-wrap::-webkit-scrollbar {
-      display: none;
-    }
-
     .tactile-table th,
     .tactile-table td {
       height: 44px;
       font-size: 15px;
       line-height: 24px;
+    }
+
+    .service-name {
+      line-height: 22px;
+      max-height: 44px;
     }
 
     .tactile-badge {
