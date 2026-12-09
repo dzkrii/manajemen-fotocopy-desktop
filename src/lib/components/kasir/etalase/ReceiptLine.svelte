@@ -61,7 +61,7 @@
 
 <li class="receipt-line">
   <div class="line-top">
-    <span class="line-name wrap-anywhere" title={line.service.name}>
+    <span class="line-name wrap-word" title={line.service.name}>
       {line.service.name}
     </span>
     <button

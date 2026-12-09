@@ -71,7 +71,7 @@
 <aside class="struk-panel" aria-label="Struk transaksi berjalan">
   <header class="struk-header">
     <div class="struk-title-group">
-      <h2 class="struk-title">Struk Berjalan</h2>
+      <h2 class="struk-title">Struk berjalan</h2>
       <span class="struk-count tabular mono">
         {formatQty(ctl.cart.length)} baris · {formatQty(ctl.totalItemsCount)} qty
       </span>
@@ -104,7 +104,7 @@
             {ctl.customerName.trim() || "Catatan tersimpan"}
           </span>
         {:else}
-          <span>Pelanggan &amp; Catatan (opsional)</span>
+          <span>Pelanggan &amp; catatan (opsional)</span>
         {/if}
       </span>
       <span class="customer-chevron" aria-hidden="true">
@@ -284,7 +284,7 @@
     {#if ctl.submitError}
       <div class="submit-error" role="alert">
         <Icon name="alert" size={14} />
-        <span class="wrap-anywhere">{ctl.submitError}</span>
+        <span class="wrap-word">{ctl.submitError}</span>
       </div>
     {/if}
 
@@ -300,11 +300,11 @@
     >
       <span class="checkout-text">
         {#if ctl.submitting}
-          Menyimpan transaksi...
+          Menyimpan transaksi…
         {:else if ctl.cart.length === 0}
           Bayar
         {:else if isInsufficient}
-          Nominal Kurang ({formatRupiah(shortfall)})
+          Nominal kurang ({formatRupiah(shortfall)})
         {:else}
           Bayar · {formatRupiah(ctl.totalAmount)}
         {/if}
@@ -334,10 +334,10 @@
     height: 100%;
     min-height: 0;
     min-width: 0;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
+    background: var(--tactile-card);
+    border: 0;
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
     overflow: hidden;
   }
 
@@ -470,7 +470,7 @@
   }
 
   .compact-input:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
     border-color: var(--accent);
     background: var(--bg-surface);
@@ -614,9 +614,9 @@
     gap: 4px;
     height: 30px;
     padding: 0 8px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--tactile-well);
   }
 
   .pay-input-wrap:focus-within {
@@ -645,7 +645,11 @@
     font-size: 14px;
     font-weight: 700;
     text-align: right;
-    outline: none;
+  }
+
+  .pay-input:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
   }
 
   .pay-clear {
@@ -670,25 +674,26 @@
 
   .quick-cash-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     gap: 3px;
   }
 
   .cash-chip {
     min-height: 25px;
     padding: 2px 3px;
-    border: 1px solid var(--border-strong);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--bg-surface);
+    background: var(--tactile-raised);
+    box-shadow: var(--shadow-button);
     color: var(--text-primary);
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
-    transition: transform 100ms var(--ease-out);
+    transition: transform var(--motion-fast) var(--ease-out);
   }
 
   .cash-chip:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale));
   }
 
   .cash-chip:disabled {
@@ -824,5 +829,10 @@
   .checkout-btn.blocked .checkout-kbd {
     background: var(--danger-soft);
     color: var(--danger);
+  }
+  @media (pointer: coarse) {
+    .compact-input, .pay-input-wrap { min-height: 44px; font-size: 16px; }
+    .pay-input { font-size: 16px; }
+    .cash-chip, .pm-btn, .clear-btn, .customer-toggle, .checkout-btn { min-height: 44px; }
   }
 </style>
