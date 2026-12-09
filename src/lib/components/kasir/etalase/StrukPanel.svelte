@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import type { KasirController } from "../../../kasir/controller.svelte";
   import { formatQty, formatRupiah, PAYMENT_METHODS } from "$lib/utils/format";
@@ -12,6 +13,7 @@
   let { ctl, paidInputEl = $bindable(null) }: Props = $props();
 
   let customerOpen = $state(false);
+  let confirmClearOpen = $state(false);
   let paidFocused = $state(false);
 
   const idrFormatter = new Intl.NumberFormat("id-ID", {
@@ -78,7 +80,7 @@
       type="button"
       class="clear-btn"
       disabled={ctl.cart.length === 0 || ctl.submitting}
-      onclick={() => { if (window.confirm("Kosongkan semua item di struk?")) ctl.clearCart(); }}
+      onclick={() => (confirmClearOpen = true)}
       aria-label="Kosongkan struk"
     >
       <Icon name="trash" size={13} />
@@ -311,6 +313,19 @@
     </button>
   </footer>
 </aside>
+
+<ConfirmDialog
+  open={confirmClearOpen}
+  title="Kosongkan struk?"
+  message="Semua item di struk berjalan akan dihapus. Transaksi belum disimpan."
+  confirmLabel="Kosongkan Struk"
+  danger={true}
+  onconfirm={() => {
+    ctl.clearCart();
+    confirmClearOpen = false;
+  }}
+  oncancel={() => (confirmClearOpen = false)}
+/>
 
 <style>
   .struk-panel {
