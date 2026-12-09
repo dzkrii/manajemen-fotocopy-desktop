@@ -801,6 +801,7 @@
               ? `${formatQty(dailyCancel.rate * 100, 1)}%`
               : "-"}
             delta={dailyCancelDelta}
+            invert
             deltaLabel="dibanding hari sebelumnya"
           />
         </section>
@@ -1250,6 +1251,7 @@
               ? `${formatQty(rangeCancel.rate * 100, 1)}%`
               : "-"}
             delta={rangeCancelDelta}
+            invert
             sparkline={rangeCancelSpark}
           />
         </section>

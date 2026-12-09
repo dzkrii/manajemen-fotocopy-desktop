@@ -6,7 +6,7 @@
 <script lang="ts">
   import { formatQty } from "$lib/utils/format";
   let { rows, maxItems = 6, formatValue = formatQty, label = "Grafik batang" }: BarListProps = $props();
-  let data = $derived.by(() => { const sorted = rows.filter(r => Number.isFinite(r.value)).toSorted((a,b) => b.value-a.value); const n = Math.max(1, Math.floor(maxItems)); return sorted.length > n ? [...sorted.slice(0,n-1), {label:"Lainnya",value:sorted.slice(n-1).reduce((sum,r)=>sum+r.value,0)}] : sorted; });
+  let data = $derived.by(() => { const sorted = rows.filter(r => Number.isFinite(r.value)).toSorted((a,b) => Number(a.label==="Lainnya")-Number(b.label==="Lainnya") || b.value-a.value); const n = Math.max(1, Math.floor(maxItems)); return sorted.length > n ? [...sorted.slice(0,n-1), {label:"Lainnya",value:sorted.slice(n-1).reduce((sum,r)=>sum+r.value,0)}] : sorted; });
   let max = $derived(Math.max(0,...data.map(r=>r.value)));
 </script>
 {#if data.length}
