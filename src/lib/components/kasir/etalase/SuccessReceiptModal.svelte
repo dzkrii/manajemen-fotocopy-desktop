@@ -15,9 +15,11 @@
   }
 
   let { transaction, onNewTransaction }: Props = $props();
+  let dialogEl = $state<HTMLDialogElement | null>(null);
   let newTrxBtn = $state<HTMLButtonElement | null>(null);
 
   $effect(() => {
+    dialogEl?.showModal();
     queueMicrotask(() => {
       newTrxBtn?.focus();
     });
@@ -35,17 +37,10 @@
   });
 </script>
 
-<div
-  class="success-backdrop"
-  role="presentation"
-  onclick={(e) => {
-    if (e.target === e.currentTarget) onNewTransaction();
-  }}
->
-  <div
+<dialog
+    bind:this={dialogEl}
     class="success-receipt"
-    role="dialog"
-    aria-modal="true"
+    oncancel={(e) => { e.preventDefault(); onNewTransaction(); }}
     aria-labelledby="success-trx-title"
   >
     <div class="success-head">
@@ -123,23 +118,17 @@
         Transaksi baru
       </button>
     </div>
-  </div>
-</div>
+</dialog>
 
 <style>
-  .success-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
+  .success-receipt::backdrop {
     background: var(--backdrop);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px 16px 80px;
   }
 
   .success-receipt {
-    width: 100%;
+    margin: auto;
+    padding: 0;
+    width: calc(100% - 32px);
     max-width: 420px;
     max-height: calc(100vh - 104px);
     background: var(--bg-surface);
@@ -148,7 +137,8 @@
     box-shadow: var(--shadow-md);
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     transform-origin: center;
     animation: receipt-pop 170ms var(--ease-out);
   }

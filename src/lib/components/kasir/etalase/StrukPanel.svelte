@@ -78,7 +78,7 @@
       type="button"
       class="clear-btn"
       disabled={ctl.cart.length === 0 || ctl.submitting}
-      onclick={() => ctl.clearCart()}
+      onclick={() => { if (window.confirm("Kosongkan semua item di struk?")) ctl.clearCart(); }}
       aria-label="Kosongkan struk"
     >
       <Icon name="trash" size={13} />
@@ -454,8 +454,9 @@
     font-size: 12.5px;
   }
 
-  .compact-input:focus {
-    outline: none;
+  .compact-input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
     border-color: var(--accent);
     background: var(--bg-surface);
   }
@@ -636,8 +637,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     border: 0;
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
@@ -654,7 +655,7 @@
 
   .quick-cash-grid {
     display: grid;
-    grid-template-columns: 1.45fr repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
     gap: 3px;
   }
 
@@ -792,9 +793,7 @@
 
   .checkout-text {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .checkout-kbd {

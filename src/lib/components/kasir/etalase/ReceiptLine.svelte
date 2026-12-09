@@ -184,8 +184,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
@@ -265,8 +265,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 21px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -293,10 +293,11 @@
     font-size: 12px;
     font-weight: 600;
     text-align: center;
-    outline: none;
   }
 
-  .qty-input:focus {
+  .qty-input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
     background: var(--accent-soft);
   }
 
