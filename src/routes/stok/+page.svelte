@@ -9,18 +9,25 @@
     movementTypeLabel,
   } from "$lib/utils/format";
   import { toast } from "$lib/stores/toast.svelte";
+  import { settingsStore } from "$lib/stores/settings.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
 
+  const storeDisplayName = $derived(
+    settingsStore.settings.storeName.trim() || "Toko Fotocopy",
+  );
+
   let items = $state<StockItem[]>([]);
   let movements = $state<StockMovement[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let movementsError = $state<string | null>(null);
 
   let searchQuery = $state("");
+  let searchInputEl = $state<HTMLInputElement | null>(null);
   let onlyLowStock = $state(false);
   let movementFilterItemId = $state("");
 
@@ -32,6 +39,8 @@
   let itemQty = $state(0);
   let itemMinQty = $state(10);
   let itemFormError = $state<string | null>(null);
+  let itemInvalidField = $state<string | null>(null);
+  let itemFormEl = $state<HTMLFormElement | null>(null);
   let itemSaving = $state(false);
 
   // Stock move modal (in / out / adjust)
@@ -41,6 +50,8 @@
   let moveQty = $state(0);
   let moveNote = $state("");
   let moveError = $state<string | null>(null);
+  let moveInvalidField = $state<string | null>(null);
+  let moveFormEl = $state<HTMLFormElement | null>(null);
   let moveSaving = $state(false);
 
   // Delete confirm
@@ -69,6 +80,7 @@
   async function loadAll() {
     loading = true;
     error = null;
+    movementsError = null;
     try {
       const [stockList, movList] = await Promise.all([
         api.stockList(),
@@ -84,10 +96,13 @@
   }
 
   async function reloadMovements() {
+    movementsError = null;
     try {
       movements = await api.stockMovementsList(movementFilterItemId || undefined, 60);
     } catch (err) {
-      toast.error("Gagal memuat riwayat stok", extractErrorMessage(err));
+      const msg = extractErrorMessage(err);
+      movementsError = msg;
+      toast.error("Gagal memuat riwayat stok", msg);
     }
   }
 
@@ -102,6 +117,7 @@
     itemQty = 0;
     itemMinQty = 50;
     itemFormError = null;
+    itemInvalidField = null;
     itemModalOpen = true;
   }
 
@@ -112,6 +128,7 @@
     itemQty = item.qty;
     itemMinQty = item.minQty;
     itemFormError = null;
+    itemInvalidField = null;
     itemModalOpen = true;
   }
 
@@ -121,27 +138,48 @@
     moveQty = type === "adjust" ? item.qty : 1;
     moveNote = "";
     moveError = null;
+    moveInvalidField = null;
     moveModalOpen = true;
+  }
+
+  function focusItemInvalid(fieldKey: string) {
+    itemInvalidField = fieldKey;
+    queueMicrotask(() => {
+      itemFormEl?.querySelector<HTMLElement>(`[data-field="${fieldKey}"]`)?.focus();
+    });
+  }
+
+  function focusMoveInvalid(fieldKey: string) {
+    moveInvalidField = fieldKey;
+    queueMicrotask(() => {
+      moveFormEl?.querySelector<HTMLElement>(`[data-field="${fieldKey}"]`)?.focus();
+    });
   }
 
   async function handleItemSave(e: Event) {
     e.preventDefault();
+    if (itemSaving) return;
     itemFormError = null;
+    itemInvalidField = null;
 
     if (!itemName.trim()) {
-      itemFormError = "Nama barang wajib diisi.";
+      itemFormError = "Isi nama barang terlebih dahulu.";
+      focusItemInvalid("item-name");
       return;
     }
     if (!itemUnit.trim()) {
-      itemFormError = "Satuan barang wajib diisi.";
+      itemFormError = "Isi satuan barang terlebih dahulu.";
+      focusItemInvalid("item-unit");
       return;
     }
     if (!editingId && (!Number.isFinite(itemQty) || itemQty < 0)) {
-      itemFormError = "Jumlah stok awal tidak boleh negatif.";
+      itemFormError = "Jumlah stok awal harus 0 atau lebih.";
+      focusItemInvalid("item-qty");
       return;
     }
     if (!Number.isFinite(itemMinQty) || itemMinQty < 0) {
-      itemFormError = "Batas minimum tidak boleh negatif.";
+      itemFormError = "Batas minimum harus 0 atau lebih.";
+      focusItemInvalid("item-min-qty");
       return;
     }
 
@@ -169,19 +207,23 @@
 
   async function handleMoveSubmit(e: Event) {
     e.preventDefault();
-    if (!moveTarget) return;
+    if (!moveTarget || moveSaving) return;
     moveError = null;
+    moveInvalidField = null;
 
     if (!Number.isFinite(moveQty)) {
-      moveError = "Jumlah tidak valid.";
+      moveError = "Isi jumlah pergerakan stok yang valid.";
+      focusMoveInvalid("move-qty");
       return;
     }
     if (moveType !== "adjust" && moveQty <= 0) {
-      moveError = "Jumlah harus lebih dari 0.";
+      moveError = "Isi jumlah lebih dari 0.";
+      focusMoveInvalid("move-qty");
       return;
     }
     if (moveType === "adjust" && moveQty < 0) {
-      moveError = "Stok aktual tidak boleh negatif.";
+      moveError = "Isi stok fisik aktual 0 atau lebih.";
+      focusMoveInvalid("move-qty");
       return;
     }
 
@@ -222,6 +264,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>Stok Bahan &amp; ATK — {storeDisplayName}</title>
+</svelte:head>
+
 <div class="page-shell">
   <header class="page-header">
     <div>
@@ -235,7 +281,7 @@
   </header>
 
   {#if !loading && lowCount > 0}
-    <div class="low-alert" role="status">
+    <div class="low-alert" role="region" aria-label="Peringatan stok menipis">
       <div class="low-alert-left">
         <Icon name="alert" size={18} />
         <span>
@@ -245,6 +291,7 @@
       <button
         type="button"
         class="btn btn-secondary btn-sm"
+        aria-pressed={onlyLowStock}
         onclick={() => (onlyLowStock = !onlyLowStock)}
       >
         {onlyLowStock ? "Tampilkan Semua" : "Lihat Stok Menipis"}
@@ -253,15 +300,30 @@
   {/if}
 
   <section class="card toolbar">
-    <div class="search-wrap">
+    <div class="search-box">
       <Icon name="search" size={16} />
+      <label class="sr-only" for="stok-search">Cari item stok</label>
       <input
-        type="search"
-        class="input"
-        placeholder="Cari nama barang atau satuan..."
-        aria-label="Cari item stok"
+        bind:this={searchInputEl}
+        id="stok-search"
+        type="text"
+        class="search-input"
+        placeholder="Cari nama barang atau satuan…"
         bind:value={searchQuery}
       />
+      {#if searchQuery}
+        <button
+          type="button"
+          class="search-clear"
+          aria-label="Hapus pencarian"
+          onclick={() => {
+            searchQuery = "";
+            searchInputEl?.focus();
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      {/if}
     </div>
     <label class="checkbox-label">
       <input type="checkbox" bind:checked={onlyLowStock} />
@@ -272,16 +334,25 @@
   {#if error}
     <ErrorBanner message={error} onretry={loadAll} />
   {:else if loading}
-    <div class="card state-box">Memuat daftar stok...</div>
+    <div class="card state-box" role="status" aria-live="polite">Memuat daftar stok…</div>
   {:else if filteredItems.length === 0}
+    {@const q = searchQuery.trim()}
     <EmptyState
-      title="Tidak ada item stok"
-      description={searchQuery || onlyLowStock
-        ? "Tidak ada item stok yang sesuai dengan filter."
-        : "Tambahkan item stok pertama seperti Kertas A4, Toner, atau Spiral Kawat."}
+      title={q && onlyLowStock
+        ? `Tidak ada stok menipis untuk "${q}"`
+        : q
+          ? `Tidak ada hasil untuk "${q}"`
+          : onlyLowStock
+            ? "Tidak ada stok menipis"
+            : "Belum ada item stok"}
+      description={q
+        ? "Coba kata kunci lain atau reset filter untuk melihat semua barang."
+        : onlyLowStock
+          ? "Semua barang stok saat ini berada di atas batas minimum."
+          : "Tambahkan item stok pertama seperti Kertas A4, Toner, atau Spiral Kawat."}
     >
       {#snippet action()}
-        {#if searchQuery || onlyLowStock}
+        {#if q || onlyLowStock}
           <button
             type="button"
             class="btn btn-secondary btn-sm"
@@ -300,15 +371,16 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <div class="table-wrap">
+    <div class="table-wrap" role="region" aria-label="Tabel daftar stok barang">
       <table class="table">
+        <caption class="sr-only">Daftar stok barang dan batas minimum</caption>
         <thead>
           <tr>
-            <th>Nama Barang</th>
-            <th class="num-col">Stok Saat Ini</th>
-            <th class="num-col">Batas Min.</th>
-            <th>Status</th>
-            <th class="actions-col">Aksi</th>
+            <th scope="col">Nama Barang</th>
+            <th scope="col" class="num-col">Stok Saat Ini</th>
+            <th scope="col" class="num-col">Batas Min.</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="actions-col">Aksi</th>
           </tr>
         </thead>
         <tbody>
@@ -335,7 +407,7 @@
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="btn btn-primary btn-sm"
+                    class="btn btn-secondary btn-sm"
                     onclick={() => openMove(item, "in")}
                   >
                     <Icon name="plus" size={14} />
@@ -395,21 +467,46 @@
       </div>
     </div>
 
-    {#if movements.length === 0}
+    {#if movementsError}
+      <ErrorBanner message={movementsError} onretry={reloadMovements} />
+    {:else if movements.length === 0}
+      {@const filteredItem = movementFilterItemId ? itemMap.get(movementFilterItemId) : undefined}
       <EmptyState
-        title="Belum ada riwayat pergerakan"
-        description="Pergerakan stok akan tercatat otomatis saat barang masuk, koreksi, atau transaksi kasir."
-      />
+        title={filteredItem
+          ? `Belum ada pergerakan untuk "${filteredItem.name}"`
+          : "Belum ada riwayat pergerakan"}
+        description={filteredItem
+          ? "Barang ini belum memiliki catatan masuk, keluar, atau koreksi stok."
+          : "Pergerakan stok akan tercatat otomatis saat barang masuk, koreksi, atau transaksi kasir."}
+      >
+        {#snippet action()}
+          {#if movementFilterItemId}
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              onclick={() => {
+                movementFilterItemId = "";
+                reloadMovements();
+              }}
+            >
+              Tampilkan Semua Barang
+            </button>
+          {/if}
+        {/snippet}
+      </EmptyState>
     {:else}
-      <div class="table-wrap">
+      <!-- Scrollable table without focusable children needs tabindex="0" for keyboard scrolling (WCAG 2.1.1) -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="table-wrap" role="region" aria-label="Tabel riwayat pergerakan stok" tabindex="0">
         <table class="table">
+          <caption class="sr-only">Riwayat 60 pergerakan stok terbaru</caption>
           <thead>
             <tr>
-              <th>Waktu</th>
-              <th>Barang</th>
-              <th>Jenis</th>
-              <th class="num-col">Jumlah</th>
-              <th>Catatan</th>
+              <th scope="col">Waktu</th>
+              <th scope="col">Barang</th>
+              <th scope="col">Jenis</th>
+              <th scope="col" class="num-col">Jumlah</th>
+              <th scope="col">Catatan</th>
             </tr>
           </thead>
           <tbody>
@@ -458,17 +555,33 @@
 <Modal
   open={itemModalOpen}
   title={editingId ? "Ubah Item Stok" : "Tambah Item Stok"}
-  onclose={() => (itemModalOpen = false)}
+  onclose={() => {
+    if (!itemSaving) itemModalOpen = false;
+  }}
   width="460px"
 >
-  <form id="stock-item-form" class="form-stack" onsubmit={handleItemSave}>
+  <form
+    id="stock-item-form"
+    bind:this={itemFormEl}
+    class="form-stack"
+    onsubmit={handleItemSave}
+    novalidate
+  >
     <label class="field">
       <span class="field-label">Nama Barang</span>
       <input
         type="text"
         class="input"
+        data-field="item-name"
         placeholder="Contoh: Kertas HVS A4 70gr"
         bind:value={itemName}
+        aria-invalid={itemInvalidField === "item-name" ? "true" : undefined}
+        aria-describedby={itemInvalidField === "item-name" && itemFormError
+          ? "stock-item-form-error"
+          : undefined}
+        oninput={() => {
+          if (itemInvalidField === "item-name") itemInvalidField = null;
+        }}
         required
       />
     </label>
@@ -478,8 +591,16 @@
       <input
         type="text"
         class="input"
+        data-field="item-unit"
         placeholder="Contoh: lembar, botol, pcs, roll"
         bind:value={itemUnit}
+        aria-invalid={itemInvalidField === "item-unit" ? "true" : undefined}
+        aria-describedby={itemInvalidField === "item-unit" && itemFormError
+          ? "stock-item-form-error"
+          : undefined}
+        oninput={() => {
+          if (itemInvalidField === "item-unit") itemInvalidField = null;
+        }}
         required
       />
     </label>
@@ -492,9 +613,17 @@
           min="0"
           step="any"
           class="input tabular"
+          data-field="item-qty"
           bind:value={itemQty}
           disabled={Boolean(editingId)}
           required={!editingId}
+          aria-invalid={itemInvalidField === "item-qty" ? "true" : undefined}
+          aria-describedby={itemInvalidField === "item-qty" && itemFormError
+            ? "stock-item-form-error"
+            : undefined}
+          oninput={() => {
+            if (itemInvalidField === "item-qty") itemInvalidField = null;
+          }}
         />
       </label>
 
@@ -505,7 +634,15 @@
           min="0"
           step="any"
           class="input tabular"
+          data-field="item-min-qty"
           bind:value={itemMinQty}
+          aria-invalid={itemInvalidField === "item-min-qty" ? "true" : undefined}
+          aria-describedby={itemInvalidField === "item-min-qty" && itemFormError
+            ? "stock-item-form-error"
+            : undefined}
+          oninput={() => {
+            if (itemInvalidField === "item-min-qty") itemInvalidField = null;
+          }}
           required
         />
       </label>
@@ -519,7 +656,9 @@
     {/if}
 
     {#if itemFormError}
-      <ErrorBanner message={itemFormError} />
+      <div id="stock-item-form-error">
+        <ErrorBanner message={itemFormError} />
+      </div>
     {/if}
   </form>
 
@@ -527,13 +666,20 @@
     <button
       type="button"
       class="btn btn-secondary"
-      onclick={() => (itemModalOpen = false)}
-      disabled={itemSaving}
+      onclick={() => {
+        if (!itemSaving) itemModalOpen = false;
+      }}
+      aria-disabled={itemSaving ? "true" : undefined}
     >
       Batal
     </button>
-    <button type="submit" form="stock-item-form" class="btn btn-primary" disabled={itemSaving}>
-      {itemSaving ? "Menyimpan..." : "Simpan"}
+    <button
+      type="submit"
+      form="stock-item-form"
+      class="btn btn-primary"
+      aria-disabled={itemSaving ? "true" : undefined}
+    >
+      {itemSaving ? "Menyimpan…" : "Simpan"}
     </button>
   {/snippet}
 </Modal>
@@ -542,48 +688,74 @@
 <Modal
   open={moveModalOpen}
   title={moveTarget ? `Pergerakan Stok: ${moveTarget.name}` : "Pergerakan Stok"}
-  onclose={() => (moveModalOpen = false)}
+  onclose={() => {
+    if (!moveSaving) moveModalOpen = false;
+  }}
   width="460px"
 >
   {#if moveTarget}
-    <form id="stock-move-form" class="form-stack" onsubmit={handleMoveSubmit}>
+    <form
+      id="stock-move-form"
+      bind:this={moveFormEl}
+      class="form-stack"
+      onsubmit={handleMoveSubmit}
+      novalidate
+    >
       <div class="current-stock-box tabular">
         <span>Stok Saat Ini</span>
         <strong>{formatQty(moveTarget.qty)} {moveTarget.unit}</strong>
       </div>
 
       <div class="field">
-        <span class="field-label">Jenis Pergerakan</span>
-        <div class="move-type-group">
+        <span id="move-type-label" class="field-label">Jenis Pergerakan</span>
+        <div class="move-type-group" role="group" aria-labelledby="move-type-label">
           <button
             type="button"
             class={["type-btn", moveType === "in" && "active"]}
+            aria-pressed={moveType === "in"}
             onclick={() => {
               moveType = "in";
               moveQty = 1;
+              moveError = null;
+              moveInvalidField = null;
             }}
           >
-            Barang Masuk (+)
+            {#if moveType === "in"}
+              <Icon name="check" size={14} />
+            {/if}
+            <span>Barang Masuk (+)</span>
           </button>
           <button
             type="button"
             class={["type-btn", moveType === "out" && "active"]}
+            aria-pressed={moveType === "out"}
             onclick={() => {
               moveType = "out";
               moveQty = 1;
+              moveError = null;
+              moveInvalidField = null;
             }}
           >
-            Barang Keluar (-)
+            {#if moveType === "out"}
+              <Icon name="check" size={14} />
+            {/if}
+            <span>Barang Keluar (-)</span>
           </button>
           <button
             type="button"
             class={["type-btn", moveType === "adjust" && "active"]}
+            aria-pressed={moveType === "adjust"}
             onclick={() => {
               moveType = "adjust";
               moveQty = moveTarget?.qty ?? 0;
+              moveError = null;
+              moveInvalidField = null;
             }}
           >
-            Koreksi Fisik (=)
+            {#if moveType === "adjust"}
+              <Icon name="check" size={14} />
+            {/if}
+            <span>Koreksi Fisik (=)</span>
           </button>
         </div>
       </div>
@@ -603,7 +775,15 @@
           min={moveType === "adjust" ? "0" : "0.0001"}
           step="any"
           class="input tabular"
+          data-field="move-qty"
           bind:value={moveQty}
+          aria-invalid={moveInvalidField === "move-qty" ? "true" : undefined}
+          aria-describedby={moveInvalidField === "move-qty" && moveError
+            ? "stock-move-form-error"
+            : undefined}
+          oninput={() => {
+            if (moveInvalidField === "move-qty") moveInvalidField = null;
+          }}
           required
         />
       </label>
@@ -637,7 +817,9 @@
       </label>
 
       {#if moveError}
-        <ErrorBanner message={moveError} />
+        <div id="stock-move-form-error">
+          <ErrorBanner message={moveError} />
+        </div>
       {/if}
     </form>
   {/if}
@@ -646,28 +828,37 @@
     <button
       type="button"
       class="btn btn-secondary"
-      onclick={() => (moveModalOpen = false)}
-      disabled={moveSaving}
+      onclick={() => {
+        if (!moveSaving) moveModalOpen = false;
+      }}
+      aria-disabled={moveSaving ? "true" : undefined}
     >
       Batal
     </button>
-    <button type="submit" form="stock-move-form" class="btn btn-primary" disabled={moveSaving}>
-      {moveSaving ? "Menyimpan..." : "Simpan Pergerakan"}
+    <button
+      type="submit"
+      form="stock-move-form"
+      class="btn btn-primary"
+      aria-disabled={moveSaving ? "true" : undefined}
+    >
+      {moveSaving ? "Menyimpan…" : "Simpan Pergerakan"}
     </button>
   {/snippet}
 </Modal>
 
 <ConfirmDialog
   open={Boolean(deleteTarget)}
-  title="Hapus Item Stok?"
+  title={deleteTarget ? `Hapus "${deleteTarget.name}"?` : "Hapus barang?"}
   message={deleteTarget
-    ? `Item "${deleteTarget.name}" akan dihapus dari daftar stok aktif.`
+    ? `Barang "${deleteTarget.name}" akan dihapus dari daftar stok aktif dan tidak lagi berkurang otomatis saat transaksi baru. Riwayat pergerakan lama tetap tersimpan.`
     : ""}
-  confirmLabel="Ya, Hapus"
+  confirmLabel="Hapus Barang"
   danger={true}
   busy={deleteBusy}
   onconfirm={handleDeleteConfirm}
-  oncancel={() => (deleteTarget = null)}
+  oncancel={() => {
+    if (!deleteBusy) deleteTarget = null;
+  }}
 />
 
 <style>
@@ -700,20 +891,78 @@
     gap: var(--space-3);
   }
 
-  .search-wrap {
+  .search-box {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1;
-    min-width: 220px;
+    flex: 1 1 220px;
+    min-width: 0;
     max-width: 420px;
+    min-height: 36px;
+    padding: 0 var(--space-2) 0 var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
     color: var(--text-muted);
+    transition:
+      border-color 120ms var(--ease-out),
+      box-shadow 120ms var(--ease-out);
+  }
+
+  .search-box:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .search-box:has(.search-input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    padding: 6px 0;
+  }
+
+  .search-input:focus {
+    outline: none;
+  }
+
+  .search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition:
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .search-clear:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
   }
 
   .checkbox-label {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-height: 36px;
     font-size: var(--text-sm);
     color: var(--text-secondary);
     cursor: pointer;
@@ -741,7 +990,7 @@
   }
 
   .actions-col {
-    text-align: right;
+    text-align: end;
     white-space: nowrap;
   }
 
@@ -768,15 +1017,18 @@
   .mov-title {
     font-size: var(--text-lg);
     font-weight: 700;
+    line-height: 1.25;
   }
 
   .mov-sub {
     font-size: var(--text-xs);
+    line-height: 1.4;
     color: var(--text-muted);
   }
 
   .mov-filter {
-    min-width: 220px;
+    min-width: min(220px, 100%);
+    max-width: 100%;
   }
 
   .time-cell {
@@ -801,7 +1053,7 @@
 
   .form-row-2 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
   }
 
@@ -809,6 +1061,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--space-2);
     padding: var(--space-3);
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
@@ -818,11 +1071,16 @@
 
   .move-type-group {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
 
   .type-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 36px;
     padding: 8px 6px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
@@ -830,12 +1088,36 @@
     font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-secondary);
+    transition:
+      background-color 120ms var(--ease-out),
+      border-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .type-btn:hover:not(.active) {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
   }
 
   .type-btn.active {
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  :global(.modal-body) .input[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
+  :global(.modal-footer) .btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  :global(.modal-footer) .btn[aria-disabled="true"]:active {
+    transform: none;
   }
 
   .preview-line {
@@ -857,6 +1139,10 @@
     .form-row-2,
     .move-type-group {
       grid-template-columns: 1fr;
+    }
+
+    .mov-filter {
+      width: 100%;
     }
   }
 </style>

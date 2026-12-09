@@ -38,9 +38,18 @@
       reason = "";
     }
   });
+  function handleCancel() {
+    if (busy) return;
+    oncancel();
+  }
+
+  function handleConfirm() {
+    if (busy) return;
+    onconfirm(withReason ? reason : undefined);
+  }
 </script>
 
-<Modal {open} {title} onclose={oncancel} width="440px">
+<Modal {open} {title} onclose={handleCancel} width="440px">
   <p class="confirm-msg wrap-anywhere">{message}</p>
   {#if withReason}
     <label class="field">
@@ -55,16 +64,22 @@
     </label>
   {/if}
   {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={oncancel} disabled={busy}>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      data-modal-initial-focus={danger ? "" : undefined}
+      onclick={handleCancel}
+      aria-disabled={busy ? "true" : undefined}
+    >
       {cancelLabel}
     </button>
     <button
       type="button"
       class={["btn", danger ? "btn-danger" : "btn-primary"]}
-      onclick={() => onconfirm(withReason ? reason : undefined)}
-      disabled={busy}
+      onclick={handleConfirm}
+      aria-disabled={busy ? "true" : undefined}
     >
-      {busy ? "Memproses..." : confirmLabel}
+      {busy ? "Memproses…" : confirmLabel}
     </button>
   {/snippet}
 </Modal>
@@ -74,5 +89,15 @@
     font-size: var(--text-sm);
     color: var(--text-secondary);
     line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  :global(.modal-footer) .btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  :global(.modal-footer) .btn[aria-disabled="true"]:active {
+    transform: none;
   }
 </style>

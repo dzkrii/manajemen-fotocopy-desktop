@@ -38,11 +38,15 @@
   .empty-title {
     font-size: var(--text-base);
     font-weight: 600;
+    line-height: 1.3;
+    text-wrap: balance;
     color: var(--text-primary);
   }
 
   .empty-desc {
     font-size: var(--text-sm);
+    line-height: 1.5;
+    text-wrap: pretty;
     color: var(--text-secondary);
     max-width: 420px;
   }
