@@ -189,7 +189,7 @@
 
 <svelte:head><title>{storeDisplayName} — Kasir</title></svelte:head>
 <svelte:window onkeydown={handleWindowKeydown} />
-<header class="page-header"><h1 class="page-title">Kasir</h1></header>
+<header class="page-header kasir-header"><h1 class="page-title">Kasir</h1></header>
 
 <div class="etalase-root">
   <section class="etalase-catalog" aria-label="Etalase katalog layanan">
@@ -374,6 +374,13 @@
 {/if}
 
 <style>
+  .kasir-header {
+    padding: 12px 16px 0;
+    max-width: 1520px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
   .etalase-root {
     display: flex;
     gap: 14px;
