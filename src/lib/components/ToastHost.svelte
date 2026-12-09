@@ -19,19 +19,10 @@
         }
       }}
     >
-      <div class="toast-icon" aria-hidden="true">
-        {#if item.kind === "success"}
-          <Icon name="check" size={16} />
-        {:else if item.kind === "error"}
-          <Icon name="alert" size={16} />
-        {:else}
-          <Icon name="cashier" size={16} />
-        {/if}
-      </div>
       <div class="toast-content">
-        <div class="toast-title wrap-anywhere">{item.title}</div>
+        <span class="toast-title wrap-anywhere">{item.title}</span>
         {#if item.detail}
-          <div class="toast-detail wrap-anywhere">{item.detail}</div>
+          <span class="toast-detail wrap-anywhere">{item.detail}</span>
         {/if}
       </div>
       <button
@@ -48,31 +39,56 @@
 
 <style>
   .toast-stack {
+    --toast-shadow:
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 4px 8px -4px color-mix(in srgb, var(--text-primary) 16%, transparent);
+    --toast-focus-ring: var(--text-muted);
+
     position: fixed;
-    inset-inline-end: var(--space-4);
-    inset-block-end: var(--space-4);
-    z-index: 80;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 120;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
-    width: min(380px, calc(100% - 32px));
-    max-height: calc(100dvh - 32px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    align-items: center;
+    max-width: calc(100vw - 32px);
     pointer-events: none;
   }
 
+  :global(:root[data-theme="gelap"]) .toast-stack,
+  :global(:root[data-theme="malam"]) .toast-stack {
+    --toast-shadow:
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent),
+      0 4px 8px -4px color-mix(in srgb, var(--backdrop) 85%, transparent);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .toast-stack {
+      --toast-shadow:
+        0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent),
+        0 4px 8px -4px color-mix(in srgb, var(--backdrop) 85%, transparent);
+    }
+  }
+
   .toast-item {
+    --toast-bg: var(--bg-surface);
+    --toast-edge: var(--border-strong);
+    --toast-fg: var(--text-primary);
+
     pointer-events: auto;
-    display: flex;
-    align-items: flex-start;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-md);
-    animation: toast-fade 150ms var(--ease-out);
+    min-height: 48px;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 10px 12px 10px 20px;
+    border-radius: var(--radius-full);
+    background: var(--toast-bg);
+    color: var(--toast-fg);
+    box-shadow: 0 0 0 0.5px var(--toast-edge), var(--toast-shadow);
+    animation: toast-fade 180ms var(--ease-out);
   }
 
   @keyframes toast-fade {
@@ -87,83 +103,154 @@
   @keyframes toast-in {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(12px) scale(0.97);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: translateY(0) scale(1);
     }
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .toast-item {
-      animation: toast-in 180ms var(--ease-out);
+      animation: toast-in 200ms var(--ease-out);
     }
   }
 
   .toast-success {
-    border-color: var(--success-border);
-  }
-  .toast-success .toast-icon {
-    color: var(--success);
+    --toast-bg: var(--success-soft);
+    --toast-edge: var(--success-border);
+    --toast-fg: var(--success);
   }
 
   .toast-error {
-    border-color: var(--danger-border);
-  }
-  .toast-error .toast-icon {
-    color: var(--danger);
-  }
-
-  .toast-info .toast-icon {
-    color: var(--accent);
+    --toast-bg: var(--danger-soft);
+    --toast-edge: var(--danger-border);
+    --toast-fg: var(--danger);
   }
 
-  .toast-icon {
-    margin-top: 2px;
-    flex-shrink: 0;
+  .toast-info {
+    --toast-bg: var(--accent-soft);
+    --toast-edge: var(--accent-border);
+    --toast-fg: var(--accent);
+  }
+
+  :global(:root[data-theme="gelap"]) .toast-success,
+  :global(:root[data-theme="malam"]) .toast-success {
+    --toast-bg: color-mix(in srgb, var(--success) 16%, var(--bg-surface));
+  }
+
+  :global(:root[data-theme="gelap"]) .toast-error,
+  :global(:root[data-theme="malam"]) .toast-error {
+    --toast-bg: color-mix(in srgb, var(--danger) 16%, var(--bg-surface));
+  }
+
+  :global(:root[data-theme="gelap"]) .toast-info,
+  :global(:root[data-theme="malam"]) .toast-info {
+    --toast-bg: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .toast-success {
+      --toast-bg: color-mix(in srgb, var(--success) 16%, var(--bg-surface));
+    }
+    :global(:root:not([data-theme])) .toast-error {
+      --toast-bg: color-mix(in srgb, var(--danger) 16%, var(--bg-surface));
+    }
+    :global(:root:not([data-theme])) .toast-info {
+      --toast-bg: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+    }
   }
 
   .toast-content {
-    flex: 1;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
   }
 
   .toast-title {
-    font-size: var(--text-sm);
-    font-weight: 600;
-    line-height: 1.35;
-    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--toast-fg);
   }
 
   .toast-detail {
-    font-size: var(--text-xs);
-    line-height: 1.45;
-    color: var(--text-secondary);
-    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--toast-fg);
+    opacity: 0.85;
   }
 
   .toast-close {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
-    background: transparent;
+    width: 28px;
+    height: 28px;
+    padding: 0;
     border: none;
-    color: var(--text-muted);
-    padding: 4px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--toast-fg);
+    opacity: 0.78;
     flex-shrink: 0;
     transition:
-      background-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
+      background-color 150ms var(--ease-out),
+      opacity 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .toast-close:active {
+    transform: scale(0.92);
+  }
+
+  .toast-close:focus-visible {
+    outline: 2px solid var(--toast-focus-ring);
+    outline-offset: 2px;
+    opacity: 1;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .toast-close:hover {
-      color: var(--text-primary);
-      background: var(--bg-hover);
+      opacity: 1;
+      background: color-mix(in srgb, var(--toast-fg) 12%, transparent);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .toast-close::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  @media screen and (max-width: 47.99rem) {
+    .toast-stack {
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: calc(100vw - 40px);
+    }
+
+    .toast-item {
+      max-width: calc(100vw - 40px);
+      padding: 10px 12px 10px 18px;
+    }
+
+    .toast-title {
+      font-size: 15px;
+      line-height: 22px;
+    }
+
+    .toast-detail {
+      font-size: 14px;
+      line-height: 20px;
     }
   }
 </style>

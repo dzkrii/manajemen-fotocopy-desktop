@@ -19,9 +19,16 @@ class ToastStore {
   items = $state<ToastMessage[]>([]);
   private timers = new Map<number, TimerEntry>();
 
-  push(kind: ToastKind, title: string, detail?: string, durationMs = 5000): number {
+  push(kind: ToastKind, title: string, detail?: string, durationMs = 6000): number {
+    for (const entry of this.timers.values()) {
+      if (entry.timerId !== null && typeof window !== "undefined") {
+        window.clearTimeout(entry.timerId);
+      }
+    }
+    this.timers.clear();
+
     const id = nextId++;
-    this.items = [...this.items, { id, kind, title, detail }];
+    this.items = [{ id, kind, title, detail }];
     if (durationMs > 0 && typeof window !== "undefined") {
       const timerId = window.setTimeout(() => this.dismiss(id), durationMs);
       this.timers.set(id, {
@@ -34,7 +41,7 @@ class ToastStore {
   }
 
   success(title: string, detail?: string) {
-    return this.push("success", title, detail, 5000);
+    return this.push("success", title, detail, 6000);
   }
 
   error(title: string, detail?: string) {
@@ -43,7 +50,7 @@ class ToastStore {
   }
 
   info(title: string, detail?: string) {
-    return this.push("info", title, detail, 5000);
+    return this.push("info", title, detail, 6000);
   }
 
   pause(id: number) {

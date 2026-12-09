@@ -48,6 +48,7 @@
   let formActive = $state(true);
   let formTiers = $state<PriceTierInput[]>([]);
   let formUsage = $state<StockUsageInput[]>([]);
+  let formInitialSnapshot = $state("");
   let formError = $state<string | null>(null);
   let invalidField = $state<string | null>(null);
   let formEl = $state<HTMLFormElement | null>(null);
@@ -58,6 +59,20 @@
   let deleteBusy = $state(false);
 
   const stockMap = $derived(new Map(stockItems.map((s) => [s.id, s])));
+
+  const formSnapshot = $derived(
+    JSON.stringify({
+      name: formName,
+      category: formCategory,
+      unit: formUnit,
+      price: formPrice,
+      active: formActive,
+      tiers: formTiers,
+      usage: formUsage,
+    }),
+  );
+
+  const isFormDirty = $derived(formOpen && formSnapshot !== formInitialSnapshot);
 
   const filteredServices = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -91,6 +106,23 @@
     loadData();
   });
 
+  function setStatusFilter(nextIncludeInactive: boolean) {
+    if (includeInactive === nextIncludeInactive) return;
+    includeInactive = nextIncludeInactive;
+    loadData();
+  }
+
+  function handleToggleKeydown(e: KeyboardEvent) {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      setStatusFilter(!includeInactive);
+      const nextBtn = (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(
+        `button[aria-checked="${String(includeInactive === true ? "true" : "false")}"]`,
+      );
+      nextBtn?.focus();
+    }
+  }
+
   function openCreate() {
     editingId = undefined;
     formName = "";
@@ -102,6 +134,15 @@
     formUsage = [];
     formError = null;
     invalidField = null;
+    formInitialSnapshot = JSON.stringify({
+      name: formName,
+      category: formCategory,
+      unit: formUnit,
+      price: formPrice,
+      active: formActive,
+      tiers: formTiers,
+      usage: formUsage,
+    });
     formOpen = true;
   }
 
@@ -119,6 +160,15 @@
     }));
     formError = null;
     invalidField = null;
+    formInitialSnapshot = JSON.stringify({
+      name: formName,
+      category: formCategory,
+      unit: formUnit,
+      price: formPrice,
+      active: formActive,
+      tiers: formTiers,
+      usage: formUsage,
+    });
     formOpen = true;
   }
 
@@ -252,23 +302,23 @@
 </script>
 
 <svelte:head>
-  <title>Layanan &amp; Harga — {storeDisplayName}</title>
+  <title>Layanan &amp; Harga - {storeDisplayName}</title>
 </svelte:head>
 
-<div class="page-shell">
-  <header class="page-header">
-    <div>
-      <h1 class="page-title">Layanan & Harga</h1>
-      <p class="page-subtitle">Atur tarif dasar, tier harga grosir, dan pemakaian stok otomatis</p>
+<div class="layanan-page">
+  <header class="page-head">
+    <div class="page-head-text">
+      <h1 class="page-title">Layanan &amp; harga</h1>
+      <p class="page-subtitle">Atur tarif dasar, tier harga grosir, dan pemakaian stok otomatis.</p>
     </div>
-    <button type="button" class="btn btn-primary" onclick={openCreate}>
+    <button type="button" class="btn-tactile btn-tactile-primary" onclick={openCreate}>
       <Icon name="plus" size={16} />
-      Tambah Layanan
+      <span>Tambah layanan</span>
     </button>
   </header>
 
-  <section class="card toolbar">
-    <div class="search-box">
+  <div class="toolbar">
+    <div class="search-well">
       <Icon name="search" size={16} />
       <label class="sr-only" for="layanan-search">Cari layanan</label>
       <input
@@ -276,13 +326,13 @@
         id="layanan-search"
         type="text"
         class="search-input"
-        placeholder="Cari nama layanan atau kategori…"
+        placeholder="Cari layanan atau kategori…"
         bind:value={searchQuery}
       />
       {#if searchQuery}
         <button
           type="button"
-          class="search-clear"
+          class="search-clear touch-target"
           aria-label="Hapus pencarian"
           onclick={() => {
             searchQuery = "";
@@ -293,120 +343,148 @@
         </button>
       {/if}
     </div>
-    <label class="checkbox-label">
-      <input
-        type="checkbox"
-        bind:checked={includeInactive}
-        onchange={loadData}
-      />
-      <span>Tampilkan layanan nonaktif</span>
-    </label>
-  </section>
+
+    <div class="segmented" role="radiogroup" aria-label="Filter status layanan">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={includeInactive}
+        tabindex={includeInactive ? 0 : -1}
+        class={["segmented-option touch-target", includeInactive && "active"]}
+        onclick={() => setStatusFilter(true)}
+        onkeydown={handleToggleKeydown}
+      >
+        Semua
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={!includeInactive}
+        tabindex={!includeInactive ? 0 : -1}
+        class={["segmented-option touch-target", !includeInactive && "active"]}
+        onclick={() => setStatusFilter(false)}
+        onkeydown={handleToggleKeydown}
+      >
+        Aktif
+      </button>
+    </div>
+  </div>
 
   {#if error}
-    <ErrorBanner message={error} onretry={loadData} />
+    <ErrorBanner
+      variant="empty"
+      title="Gagal memuat daftar layanan."
+      message={error}
+      onretry={loadData}
+    />
   {:else if loading}
-    <div class="card state-box" role="status" aria-live="polite">Memuat daftar layanan…</div>
+    <div class="loading-panel" role="status" aria-live="polite" aria-busy="true">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      <span>Memuat daftar layanan…</span>
+    </div>
   {:else if filteredServices.length === 0}
     <EmptyState
+      icon={searchQuery.trim() ? "search" : "services"}
       title={searchQuery.trim()
         ? `Tidak ada hasil untuk "${searchQuery.trim()}"`
-        : "Belum ada layanan"}
+        : "Belum ada layanan."}
       description={searchQuery.trim()
         ? !includeInactive
-          ? "Tidak ada layanan aktif yang cocok. Reset pencarian atau tampilkan layanan nonaktif."
+          ? "Tidak ada layanan aktif yang cocok. Reset pencarian atau pilih Semua."
           : "Tidak ada layanan yang cocok dengan kata kunci pencarian."
         : "Tambahkan layanan pertama seperti Fotocopy A4, Print Warna, atau Jilid."}
     >
       {#snippet action()}
         {#if searchQuery.trim()}
-          <button type="button" class="btn btn-secondary btn-sm" onclick={() => (searchQuery = "")}>
-            Reset Pencarian
+          <button type="button" class="btn btn-secondary" onclick={() => (searchQuery = "")}>
+            Reset pencarian
           </button>
         {:else}
-          <button type="button" class="btn btn-primary btn-sm" onclick={openCreate}>
-            Tambah Layanan
+          <button type="button" class="btn btn-primary" onclick={openCreate}>
+            Tambah layanan
           </button>
         {/if}
       {/snippet}
     </EmptyState>
   {:else}
-    <div class="table-wrap" role="region" aria-label="Tabel daftar layanan">
-      <table class="table">
+    <!-- Scrollable table without forced focusable children keeps keyboard scrolling accessible -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="tactile-table-wrap" role="region" aria-label="Tabel daftar layanan" tabindex="0">
+      <table class="tactile-table">
         <caption class="sr-only">Daftar layanan dan tarif harga</caption>
         <thead>
           <tr>
             <th scope="col">Layanan</th>
             <th scope="col">Kategori</th>
-            <th scope="col" class="num-col">Harga Dasar</th>
-            <th scope="col">Tier Grosir</th>
-            <th scope="col">Pemakaian Stok</th>
+            <th scope="col">Harga dasar</th>
+            <th scope="col">Tier grosir</th>
+            <th scope="col">Pemakaian stok</th>
             <th scope="col">Status</th>
             <th scope="col" class="actions-col">Aksi</th>
           </tr>
         </thead>
         <tbody>
           {#each filteredServices as srv (srv.id)}
-            <tr>
-              <td class="srv-col">
-                <div class="srv-name wrap-anywhere">{srv.name}</div>
-                <div class="srv-unit">per {srv.unit}</div>
+            <tr class={!srv.active ? "inactive-row" : undefined}>
+              <td class="primary-cell">
+                <span class="cell-truncate" title={srv.name}>{srv.name}</span>
               </td>
-              <td>
-                <span class="badge badge-neutral">{categoryLabel(srv.category)}</span>
-              </td>
-              <td class="num-col">
-                <strong>{formatRupiah(srv.price)}</strong>
-              </td>
+              <td>{categoryLabel(srv.category)}</td>
+              <td class="tabular">{formatRupiah(srv.price)} / {srv.unit}</td>
               <td>
                 {#if srv.tiers.length === 0}
-                  <span class="text-muted">-</span>
+                  <span class="empty-dash">–</span>
                 {:else}
                   <div class="chip-col">
                     {#each srv.tiers as tier (tier.id)}
-                      <span class="badge badge-accent tabular">
+                      <span class="tactile-badge tactile-badge-accent tabular">
                         ≥{tier.minQty}: {formatRupiah(tier.price)}
                       </span>
                     {/each}
                   </div>
                 {/if}
               </td>
-              <td class="usage-col">
+              <td>
                 {#if srv.stockUsage.length === 0}
-                  <span class="text-muted">-</span>
+                  <span class="empty-dash">–</span>
                 {:else}
                   <div class="chip-col">
                     {#each srv.stockUsage as usage (usage.id)}
                       {@const stk = stockMap.get(usage.stockItemId)}
-                      <span class="badge badge-neutral usage-chip tabular">
-                        {stk ? stk.name : "Stok"} × {formatQty(usage.qtyPerUnit)}
+                      <span
+                        class="tactile-badge tactile-badge-neutral tabular"
+                        title={stk ? `${stk.name} × ${formatQty(usage.qtyPerUnit)}` : undefined}
+                      >
+                        <span class="badge-truncate">{stk ? stk.name : "Stok"}</span>
+                        <span>× {formatQty(usage.qtyPerUnit)}</span>
                       </span>
                     {/each}
                   </div>
                 {/if}
               </td>
               <td>
-                <span class={["badge", srv.active ? "badge-success" : "badge-neutral"]}>
-                  {srv.active ? "Aktif" : "Nonaktif"}
+                <span class={["status-cell", srv.active ? "status-active" : "status-inactive"]}>
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <span>{srv.active ? "Aktif" : "Nonaktif"}</span>
                 </span>
               </td>
               <td class="actions-col">
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
+                    class="row-pill touch-target"
                     onclick={() => openEdit(srv)}
                   >
-                    <Icon name="edit" size={14} />
                     Ubah
                   </button>
                   <button
                     type="button"
-                    class="btn btn-danger-outline btn-sm"
+                    class="row-pill row-pill-danger touch-target"
+                    aria-label={`Hapus ${srv.name}`}
                     onclick={() => (deleteTarget = srv)}
                   >
                     <Icon name="trash" size={14} />
-                    Hapus
+                    <span>Hapus</span>
                   </button>
                 </div>
               </td>
@@ -420,18 +498,19 @@
 
 <Modal
   open={formOpen}
-  title={editingId ? "Ubah Layanan" : "Tambah Layanan Baru"}
+  title={editingId ? "Ubah layanan" : "Tambah layanan baru"}
+  width="620px"
+  closeOnBackdrop={!saving && !isFormDirty}
   onclose={() => {
     if (!saving) formOpen = false;
   }}
-  width="640px"
 >
   <form id="service-form" bind:this={formEl} class="form-stack" onsubmit={handleSave} novalidate>
-    <label class="field">
-      <span class="field-label">Nama Layanan</span>
+    <label class="well-field">
+      <span class="well-label">Nama layanan</span>
       <input
         type="text"
-        class="input"
+        class="well-input"
         data-field="name"
         placeholder="Contoh: Fotocopy A4 Hitam Putih"
         bind:value={formName}
@@ -445,31 +524,41 @@
     </label>
 
     <div class="form-row-3">
-      <label class="field">
-        <span class="field-label">Kategori</span>
-        <select class="select" bind:value={formCategory}>
-          {#each SERVICE_CATEGORIES as cat (cat.value)}
-            <option value={cat.value}>{cat.label}</option>
-          {/each}
-        </select>
+      <label class="well-field">
+        <span class="well-label">Kategori</span>
+        <span class="select-wrap">
+          <select class="well-select" bind:value={formCategory}>
+            {#each SERVICE_CATEGORIES as cat (cat.value)}
+              <option value={cat.value}>{cat.label}</option>
+            {/each}
+          </select>
+          <span class="select-chevron" aria-hidden="true">
+            <Icon name="chevron-down" size={16} />
+          </span>
+        </span>
       </label>
 
-      <label class="field">
-        <span class="field-label">Satuan</span>
-        <select class="select" bind:value={formUnit}>
-          {#each SERVICE_UNITS as u (u.value)}
-            <option value={u.value}>{u.label}</option>
-          {/each}
-        </select>
+      <label class="well-field">
+        <span class="well-label">Satuan</span>
+        <span class="select-wrap">
+          <select class="well-select" bind:value={formUnit}>
+            {#each SERVICE_UNITS as u (u.value)}
+              <option value={u.value}>{u.label}</option>
+            {/each}
+          </select>
+          <span class="select-chevron" aria-hidden="true">
+            <Icon name="chevron-down" size={16} />
+          </span>
+        </span>
       </label>
 
-      <label class="field">
-        <span class="field-label">Harga Dasar (Rp)</span>
+      <label class="well-field">
+        <span class="well-label">Harga dasar (Rp)</span>
         <input
           type="number"
           min="0"
           step="50"
-          class="input tabular"
+          class="well-input tabular"
           data-field="price"
           bind:value={formPrice}
           aria-invalid={invalidField === "price" ? "true" : undefined}
@@ -482,20 +571,22 @@
       </label>
     </div>
 
-    <label class="checkbox-label">
+    <label class="checkbox-row">
       <input type="checkbox" bind:checked={formActive} />
       <span>Layanan aktif dan tampil di Kasir</span>
     </label>
 
     <div class="sub-section">
       <div class="sub-head">
-        <div>
-          <h3 class="sub-title">Tier Harga Grosir (Opsional)</h3>
+        <div class="sub-head-text">
+          <h3 class="sub-title">
+            Tier harga grosir <span class="meta-optional">(opsional)</span>
+          </h3>
           <p class="sub-desc">Otomatis berlaku bila jumlah pesanan mencapai minimal qty.</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick={addTierRow}>
+        <button type="button" class="btn-tactile btn-tactile-compact" onclick={addTierRow}>
           <Icon name="plus" size={14} />
-          Tambah Tier
+          <span>Tambah tier</span>
         </button>
       </div>
 
@@ -503,13 +594,13 @@
         <div class="sub-list">
           {#each formTiers as tier, i (i)}
             <div class="sub-row">
-              <label class="field">
-                <span class="field-label">Min. Qty</span>
+              <label class="well-field">
+                <span class="well-label">Min. qty</span>
                 <input
                   type="number"
                   min="2"
                   step="1"
-                  class="input tabular"
+                  class="well-input tabular"
                   data-field={`tier-min-${i}`}
                   bind:value={tier.minQty}
                   aria-invalid={invalidField === `tier-min-${i}` ? "true" : undefined}
@@ -519,13 +610,13 @@
                   }}
                 />
               </label>
-              <label class="field">
-                <span class="field-label">Harga Satuan (Rp)</span>
+              <label class="well-field">
+                <span class="well-label">Harga satuan (Rp)</span>
                 <input
                   type="number"
                   min="0"
                   step="50"
-                  class="input tabular"
+                  class="well-input tabular"
                   data-field={`tier-price-${i}`}
                   bind:value={tier.price}
                   aria-invalid={invalidField === `tier-price-${i}` ? "true" : undefined}
@@ -537,7 +628,7 @@
               </label>
               <button
                 type="button"
-                class="btn btn-ghost btn-sm remove-sub"
+                class="row-icon-btn touch-target"
                 aria-label={`Hapus tier baris ${i + 1}`}
                 onclick={() => removeTierRow(i)}
               >
@@ -551,13 +642,15 @@
 
     <div class="sub-section">
       <div class="sub-head">
-        <div>
-          <h3 class="sub-title">Pemakaian Stok Otomatis (Opsional)</h3>
-          <p class="sub-desc">Stok barang akan berkurang otomatis setiap transaksi layanan ini.</p>
+        <div class="sub-head-text">
+          <h3 class="sub-title">
+            Pemakaian stok otomatis <span class="meta-optional">(opsional)</span>
+          </h3>
+          <p class="sub-desc">Stok barang berkurang otomatis setiap transaksi layanan ini.</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick={addUsageRow}>
+        <button type="button" class="btn-tactile btn-tactile-compact" onclick={addUsageRow}>
           <Icon name="plus" size={14} />
-          Tambah Pemakaian
+          <span>Tambah pemakaian</span>
         </button>
       </div>
 
@@ -565,30 +658,35 @@
         <div class="sub-list">
           {#each formUsage as usage, i (i)}
             <div class="sub-row">
-              <label class="field">
-                <span class="field-label">Item Stok</span>
-                <select
-                  class="select"
-                  data-field={`usage-stock-${i}`}
-                  bind:value={usage.stockItemId}
-                  aria-invalid={invalidField === `usage-stock-${i}` ? "true" : undefined}
-                  aria-describedby={invalidField === `usage-stock-${i}` && formError ? "service-form-error" : undefined}
-                  onchange={() => {
-                    if (invalidField === `usage-stock-${i}`) invalidField = null;
-                  }}
-                >
-                  {#each stockItems as stk (stk.id)}
-                    <option value={stk.id}>{stk.name} ({stk.unit})</option>
-                  {/each}
-                </select>
+              <label class="well-field">
+                <span class="well-label">Item stok</span>
+                <span class="select-wrap">
+                  <select
+                    class="well-select"
+                    data-field={`usage-stock-${i}`}
+                    bind:value={usage.stockItemId}
+                    aria-invalid={invalidField === `usage-stock-${i}` ? "true" : undefined}
+                    aria-describedby={invalidField === `usage-stock-${i}` && formError ? "service-form-error" : undefined}
+                    onchange={() => {
+                      if (invalidField === `usage-stock-${i}`) invalidField = null;
+                    }}
+                  >
+                    {#each stockItems as stk (stk.id)}
+                      <option value={stk.id}>{stk.name} ({stk.unit})</option>
+                    {/each}
+                  </select>
+                  <span class="select-chevron" aria-hidden="true">
+                    <Icon name="chevron-down" size={16} />
+                  </span>
+                </span>
               </label>
-              <label class="field">
-                <span class="field-label">Qty per 1 {formUnit}</span>
+              <label class="well-field">
+                <span class="well-label">Qty per 1 {formUnit}</span>
                 <input
                   type="number"
                   min="0.0001"
                   step="any"
-                  class="input tabular"
+                  class="well-input tabular"
                   data-field={`usage-qty-${i}`}
                   bind:value={usage.qtyPerUnit}
                   aria-invalid={invalidField === `usage-qty-${i}` ? "true" : undefined}
@@ -600,7 +698,7 @@
               </label>
               <button
                 type="button"
-                class="btn btn-ghost btn-sm remove-sub"
+                class="row-icon-btn touch-target"
                 aria-label={`Hapus pemakaian stok baris ${i + 1}`}
                 onclick={() => removeUsageRow(i)}
               >
@@ -636,7 +734,16 @@
       class="btn btn-primary"
       aria-disabled={saving ? "true" : undefined}
     >
-      {saving ? "Menyimpan…" : "Simpan Layanan"}
+      <span class="btn-label-slot">
+        {#if saving}
+          <span class="btn-label-state">
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span>Menyimpan…</span>
+          </span>
+        {:else}
+          <span class="btn-label-state">Simpan layanan</span>
+        {/if}
+      </span>
     </button>
   {/snippet}
 </Modal>
@@ -647,7 +754,7 @@
   message={deleteTarget
     ? `Layanan "${deleteTarget.name}" akan dihapus dari daftar aktif. Transaksi lama tetap aman tersimpan.`
     : ""}
-  confirmLabel="Hapus Layanan"
+  confirmLabel="Hapus layanan"
   danger={true}
   busy={deleteBusy}
   onconfirm={handleDeleteConfirm}
@@ -657,8 +764,161 @@
 />
 
 <style>
+  .layanan-page {
+    --layanan-focus-ring: var(--text-muted);
+    --layanan-well-bg: var(--bg-hover);
+    --layanan-well-focus: var(--bg-active);
+    --layanan-modal-well-bg: var(--bg-hover);
+    --layanan-modal-well-focus: var(--bg-active);
+    --layanan-btn-bg: var(--bg-surface);
+    --layanan-btn-hover: var(--bg-hover);
+    --layanan-btn-shadow:
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --layanan-primary-shadow: 0 0 0 1px var(--bg-app);
+    --layanan-table-shadow: 0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent);
+    --layanan-badge-shadow:
+      0 1px 2px 0 color-mix(in srgb, currentColor 16%, transparent),
+      0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+    --layanan-badge-accent-bg: var(--accent-soft);
+
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: var(--space-6) var(--space-5) var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  :global(:root[data-theme="gelap"]) .layanan-page,
+  :global(:root[data-theme="malam"]) .layanan-page {
+    --layanan-well-bg: var(--bg-subtle);
+    --layanan-well-focus: var(--bg-hover);
+    --layanan-modal-well-bg: var(--bg-subtle);
+    --layanan-modal-well-focus: var(--bg-hover);
+    --layanan-btn-bg: var(--bg-hover);
+    --layanan-btn-hover: var(--bg-active);
+    --layanan-btn-shadow:
+      0 0 0 0.5px var(--border-strong),
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --layanan-primary-shadow:
+      0 0 0 0.5px var(--accent-solid),
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --layanan-table-shadow: 0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --layanan-badge-shadow:
+      0 0 0 0.5px color-mix(in srgb, currentColor 34%, var(--bg-app)),
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --layanan-badge-accent-bg: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .layanan-page {
+      --layanan-well-bg: var(--bg-subtle);
+      --layanan-well-focus: var(--bg-hover);
+      --layanan-modal-well-bg: var(--bg-subtle);
+      --layanan-modal-well-focus: var(--bg-hover);
+      --layanan-btn-bg: var(--bg-hover);
+      --layanan-btn-hover: var(--bg-active);
+      --layanan-btn-shadow:
+        0 0 0 0.5px var(--border-strong),
+        0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --layanan-primary-shadow:
+        0 0 0 0.5px var(--accent-solid),
+        0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --layanan-table-shadow: 0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --layanan-badge-shadow:
+        0 0 0 0.5px color-mix(in srgb, currentColor 34%, var(--bg-app)),
+        0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --layanan-badge-accent-bg: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+    }
+  }
+
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .page-head-text {
+    min-width: 0;
+  }
+
+  .page-title {
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 28px;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .page-subtitle {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-secondary);
+  }
+
+  .btn-tactile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 8px 12px 8px 10px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    user-select: none;
+    transition:
+      transform 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out);
+  }
+
+  .btn-tactile:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn-tactile:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .btn-tactile-primary {
+    background: var(--accent-solid);
+    color: var(--accent-contrast);
+    box-shadow: var(--layanan-primary-shadow);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn-tactile-primary:hover:not(:disabled) {
+      background: var(--accent-solid-hover);
+    }
+  }
+
+  .btn-tactile-compact {
+    min-height: 32px;
+    padding: 6px 10px 6px 8px;
+    background: var(--modal-btn-bg, var(--bg-surface));
+    color: var(--text-primary);
+    box-shadow: var(--modal-btn-shadow, var(--layanan-btn-shadow));
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn-tactile-compact:hover:not(:disabled) {
+      background: var(--modal-btn-hover, var(--bg-hover));
+    }
+  }
+
   .toolbar {
-    padding: var(--space-3) var(--space-4);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -666,32 +926,28 @@
     gap: var(--space-3);
   }
 
-  .search-box {
+  .search-well {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1 1 220px;
+    flex: 1 1 240px;
     min-width: 0;
-    max-width: 420px;
+    max-width: 400px;
     min-height: 36px;
     padding: 0 var(--space-2) 0 var(--space-3);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--layanan-well-bg);
     color: var(--text-muted);
-    transition:
-      border-color 120ms var(--ease-out),
-      box-shadow 120ms var(--ease-out);
+    transition: background-color 150ms var(--ease-out);
   }
 
-  .search-box:focus-within {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+  .search-well:focus-within {
+    background: var(--layanan-well-focus);
   }
 
-  .search-box:has(.search-input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .search-well:has(.search-input:focus-visible) {
+    box-shadow: 0 0 0 2px var(--layanan-focus-ring);
   }
 
   .search-input {
@@ -700,9 +956,14 @@
     border: none;
     background: transparent;
     color: var(--text-primary);
-    font-size: var(--text-sm);
-    line-height: 1.4;
-    padding: 6px 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    padding: 8px 0;
+  }
+
+  .search-input::placeholder {
+    color: var(--text-muted);
   }
 
   .search-input:focus {
@@ -710,97 +971,381 @@
   }
 
   .search-clear {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-muted);
     flex-shrink: 0;
     transition:
-      background-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .search-clear:active {
+    transform: scale(0.92);
+  }
+
+  .search-clear:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .search-clear:hover {
-      background: var(--bg-hover);
+      background: var(--bg-surface);
       color: var(--text-primary);
     }
   }
 
-  .checkbox-label {
+  .segmented {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     min-height: 36px;
-    font-size: var(--text-sm);
+    padding: 4px;
+    border-radius: var(--radius-full);
+    background: var(--layanan-well-bg);
+    flex-shrink: 0;
+  }
+
+  .segmented-option {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    padding: 4px 11px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
-    user-select: none;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    transition:
+      color 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
   }
 
-  .state-box {
-    padding: var(--space-6);
-    text-align: center;
+  .segmented-option:active {
+    transform: scale(0.97);
+  }
+
+  .segmented-option:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .segmented-option:hover:not(.active) {
+      color: var(--text-primary);
+    }
+  }
+
+  .segmented-option.active {
+    background: var(--layanan-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--layanan-btn-shadow);
+  }
+
+  .loading-panel {
+    padding: 44px var(--space-5);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
     color: var(--text-muted);
-    font-size: var(--text-sm);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
   }
 
-  .srv-col {
-    min-width: 170px;
-    max-width: 240px;
+  :global(:root[data-theme="gelap"]) .loading-panel,
+  :global(:root[data-theme="malam"]) .loading-panel {
+    box-shadow: 0 0 0 0.5px var(--border);
   }
 
-  .srv-name {
-    font-weight: 600;
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .loading-panel {
+      box-shadow: 0 0 0 0.5px var(--border);
+    }
   }
 
-  .srv-unit {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
+  .loading-spinner {
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-full);
+    border: 1.5px solid var(--text-muted);
+    border-top-color: transparent;
+    animation: layanan-spin 650ms linear infinite;
   }
 
-  .usage-col {
-    max-width: 230px;
+  @keyframes layanan-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
-  .usage-chip {
+  @media (prefers-reduced-motion: reduce) {
+    .loading-spinner {
+      animation: none;
+      opacity: 0.7;
+    }
+  }
+
+  .tactile-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: var(--layanan-table-shadow);
+  }
+
+  .tactile-table-wrap:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .tactile-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .tactile-table th,
+  .tactile-table td {
+    height: 38px;
+    padding: 9px 10px;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: 0.5px solid var(--border);
+    white-space: nowrap;
+  }
+
+  .tactile-table td.actions-col {
+    padding: 6px 10px;
+  }
+
+  .tactile-table th + th,
+  .tactile-table td + td {
+    border-left: 0.5px solid var(--border);
+  }
+
+  .tactile-table th {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .tactile-table td {
+    color: var(--text-secondary);
+  }
+
+  .tactile-table td.primary-cell {
+    color: var(--text-primary);
+  }
+
+  .tactile-table tbody tr {
+    transition: background-color 150ms var(--ease-out);
+  }
+
+  .tactile-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tactile-table tbody tr:hover {
+      background: var(--bg-subtle);
+    }
+
+    :global(:root[data-theme="gelap"]) .tactile-table tbody tr:hover,
+    :global(:root[data-theme="malam"]) .tactile-table tbody tr:hover {
+      background: var(--bg-subtle);
+    }
+  }
+
+  .inactive-row td {
+    opacity: 0.55;
+    transition: opacity 150ms var(--ease-out);
+  }
+
+  .inactive-row:hover td,
+  .inactive-row:focus-within td {
+    opacity: 1;
+  }
+
+  .cell-truncate {
     display: inline-block;
-    max-width: 210px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: start;
+    max-width: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
 
-  .text-muted {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .empty-dash {
     color: var(--text-muted);
   }
 
   .chip-col {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 4px;
+    max-width: 205px;
+  }
+
+  .tactile-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--radius-full);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+
+  .tactile-badge-accent {
+    background: var(--layanan-badge-accent-bg);
+    color: var(--accent);
+    box-shadow: var(--layanan-badge-shadow);
+  }
+
+  .tactile-badge-neutral {
+    background: var(--layanan-btn-bg);
+    color: var(--text-secondary);
+    box-shadow: var(--layanan-btn-shadow);
+  }
+
+  .badge-truncate {
+    display: inline-block;
+    max-width: 13ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .status-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  .status-active {
+    color: var(--success);
+  }
+
+  .status-inactive {
+    color: var(--text-muted);
   }
 
   .actions-col {
-    text-align: end;
+    width: 1%;
     white-space: nowrap;
   }
 
   .row-actions {
     display: inline-flex;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
   }
 
+  .row-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 10px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--layanan-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--layanan-btn-shadow);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    user-select: none;
+    transition:
+      transform 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out);
+  }
+
+  .row-pill:active {
+    transform: scale(0.97);
+  }
+
+  .row-pill:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-pill:hover {
+      background: var(--layanan-btn-hover);
+    }
+  }
+
+  .row-pill-danger {
+    padding: 0 10px 0 8px;
+    color: var(--danger);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-pill-danger:hover {
+      background: var(--danger-soft);
+    }
+
+    :global(:root[data-theme="gelap"]) .row-pill-danger:hover,
+    :global(:root[data-theme="malam"]) .row-pill-danger:hover {
+      background: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
+    }
+  }
+
+  /* Modal form styles */
   .form-stack {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 20px;
   }
 
   .form-row-3 {
@@ -809,40 +1354,138 @@
     gap: var(--space-3);
   }
 
-  .sub-section {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-3);
-    background: var(--bg-subtle);
+  .well-field {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .well-label {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-primary);
+  }
+
+  .well-input,
+  .well-select {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--modal-well-bg, var(--bg-hover));
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    transition: background-color 150ms var(--ease-out);
+  }
+
+  .well-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .well-input:focus,
+  .well-select:focus {
+    background: var(--modal-well-focus, var(--bg-active));
+    outline: none;
+    box-shadow: 0 0 0 2px var(--modal-focus-ring, var(--text-muted));
+  }
+
+  .well-input[aria-invalid="true"],
+  .well-select[aria-invalid="true"] {
+    box-shadow: 0 0 0 1px var(--danger);
+  }
+
+  .well-input[aria-invalid="true"]:focus,
+  .well-select[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 2px var(--danger);
+  }
+
+  .select-wrap {
+    position: relative;
+    display: block;
+    width: 100%;
+  }
+
+  .well-select {
+    appearance: none;
+    padding-right: 32px;
+    cursor: pointer;
+  }
+
+  .select-chevron {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    display: inline-flex;
+    color: var(--text-muted);
+  }
+
+  .checkbox-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .sub-section {
+    border-top: 0.5px solid var(--border);
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
 
   .sub-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: var(--space-3);
     flex-wrap: wrap;
   }
 
+  .sub-head-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+  }
+
   .sub-title {
-    font-size: var(--text-sm);
-    font-weight: 700;
-    line-height: 1.3;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-primary);
+  }
+
+  .meta-optional {
+    color: var(--text-muted);
   }
 
   .sub-desc {
-    font-size: var(--text-xs);
-    line-height: 1.45;
-    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-secondary);
   }
 
   .sub-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
 
   .sub-row {
@@ -852,37 +1495,210 @@
     align-items: end;
   }
 
-  .remove-sub {
-    color: var(--danger);
-    min-width: 36px;
+  .row-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
     height: 36px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--danger);
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .row-icon-btn:active {
+    transform: scale(0.92);
+  }
+
+  .row-icon-btn:focus-visible {
+    outline: 2px solid var(--layanan-focus-ring);
+    outline-offset: 2px;
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .remove-sub:hover:not(:disabled) {
+    .row-icon-btn:hover {
       background: var(--danger-soft);
-      color: var(--danger);
+    }
+
+    :global(:root[data-theme="gelap"]) .row-icon-btn:hover,
+    :global(:root[data-theme="malam"]) .row-icon-btn:hover {
+      background: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
     }
   }
 
-  :global(.modal-body) .input[aria-invalid="true"],
-  :global(.modal-body) .select[aria-invalid="true"] {
-    border-color: var(--danger);
+  .btn-label-slot {
+    display: inline-grid;
+    place-items: center;
   }
 
-  :global(.modal-footer) .btn[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .btn-label-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
   }
 
-  :global(.modal-footer) .btn[aria-disabled="true"]:active {
-    transform: none;
+  .btn-spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: var(--radius-full);
+    border: 1.5px solid currentColor;
+    border-top-color: transparent;
+    animation: layanan-spin 650ms linear infinite;
   }
 
-  @media (max-width: 600px) {
+  @media (prefers-reduced-motion: reduce) {
+    .btn-spinner {
+      animation: none;
+      opacity: 0.75;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .search-input,
+    .well-input,
+    .well-select {
+      font-size: 16px;
+    }
+
+    .touch-target::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+
+    .row-actions {
+      gap: 20px;
+    }
+  }
+
+  @media screen and (max-width: 47.99rem) {
+    .layanan-page {
+      padding: var(--space-5);
+    }
+
+    .page-head {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-3);
+    }
+
+    .page-subtitle {
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .btn-tactile,
+    .btn-tactile-compact {
+      width: 100%;
+      min-height: 44px;
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .toolbar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .search-well {
+      max-width: none;
+      flex: 0 0 auto;
+      min-height: 44px;
+      background: var(--bg-surface);
+      box-shadow: var(--layanan-btn-shadow);
+    }
+
+    :global(:root[data-theme="gelap"]) .search-well,
+    :global(:root[data-theme="malam"]) .search-well {
+      background: var(--layanan-well-bg);
+      box-shadow: none;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :global(:root:not([data-theme])) .search-well {
+        background: var(--layanan-well-bg);
+        box-shadow: none;
+      }
+    }
+
+    .search-input {
+      font-size: 16px;
+      line-height: 24px;
+    }
+
+    .segmented {
+      width: 100%;
+      min-height: 42px;
+    }
+
+    .segmented-option {
+      flex: 1;
+      min-height: 34px;
+      font-size: 14px;
+    }
+
+    .tactile-table-wrap {
+      scrollbar-width: none;
+    }
+
+    .tactile-table-wrap::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tactile-table th,
+    .tactile-table td {
+      height: 44px;
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .tactile-badge {
+      height: 22px;
+      font-size: 14px;
+    }
+
     .form-row-3,
     .sub-row {
       grid-template-columns: 1fr;
+    }
+
+    .well-label,
+    .checkbox-row,
+    .sub-title {
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .sub-desc {
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .well-input,
+    .well-select {
+      min-height: 44px;
+      font-size: 16px;
+      line-height: 24px;
+    }
+
+    .checkbox-row {
+      min-height: 44px;
+    }
+
+    .row-icon-btn {
+      width: 44px;
+      height: 44px;
+      justify-self: end;
     }
   }
 </style>
