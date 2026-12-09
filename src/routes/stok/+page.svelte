@@ -38,6 +38,7 @@
   let itemUnit = $state("lembar");
   let itemQty = $state(0);
   let itemMinQty = $state(10);
+  let itemInitialSnapshot = $state("");
   let itemFormError = $state<string | null>(null);
   let itemInvalidField = $state<string | null>(null);
   let itemFormEl = $state<HTMLFormElement | null>(null);
@@ -49,6 +50,7 @@
   let moveType = $state<StockMovementType>("in");
   let moveQty = $state(0);
   let moveNote = $state("");
+  let moveInitialSnapshot = $state("");
   let moveError = $state<string | null>(null);
   let moveInvalidField = $state<string | null>(null);
   let moveFormEl = $state<HTMLFormElement | null>(null);
@@ -60,6 +62,17 @@
 
   const itemMap = $derived(new Map(items.map((i) => [i.id, i])));
   const lowCount = $derived(items.filter((i) => i.isLow).length);
+
+  const itemDirty = $derived(
+    itemModalOpen &&
+      JSON.stringify({ name: itemName, unit: itemUnit, qty: itemQty, minQty: itemMinQty }) !==
+        itemInitialSnapshot,
+  );
+
+  const moveDirty = $derived(
+    moveModalOpen &&
+      JSON.stringify({ type: moveType, qty: moveQty, note: moveNote }) !== moveInitialSnapshot,
+  );
 
   const filteredItems = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -110,6 +123,39 @@
     loadAll();
   });
 
+  function handleLowFilterKeydown(e: KeyboardEvent) {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      onlyLowStock = !onlyLowStock;
+      const nextBtn = (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(
+        `button[aria-checked="true"]`,
+      );
+      queueMicrotask(() => nextBtn?.focus());
+    }
+  }
+
+  const MOVE_TYPES: readonly StockMovementType[] = ["in", "out", "adjust"];
+
+  function setMoveType(nextType: StockMovementType) {
+    moveType = nextType;
+    moveQty = nextType === "adjust" ? (moveTarget?.qty ?? 0) : 1;
+    moveError = null;
+    moveInvalidField = null;
+  }
+
+  function handleMoveTypeKeydown(e: KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const idx = MOVE_TYPES.indexOf(moveType);
+    const delta = e.key === "ArrowRight" ? 1 : -1;
+    const next = MOVE_TYPES[(idx + delta + MOVE_TYPES.length) % MOVE_TYPES.length];
+    setMoveType(next);
+    const container = (e.currentTarget as HTMLElement).parentElement;
+    queueMicrotask(() => {
+      container?.querySelector<HTMLButtonElement>('button[aria-checked="true"]')?.focus();
+    });
+  }
+
   function openCreateItem() {
     editingId = undefined;
     itemName = "";
@@ -118,6 +164,12 @@
     itemMinQty = 50;
     itemFormError = null;
     itemInvalidField = null;
+    itemInitialSnapshot = JSON.stringify({
+      name: itemName,
+      unit: itemUnit,
+      qty: itemQty,
+      minQty: itemMinQty,
+    });
     itemModalOpen = true;
   }
 
@@ -129,6 +181,12 @@
     itemMinQty = item.minQty;
     itemFormError = null;
     itemInvalidField = null;
+    itemInitialSnapshot = JSON.stringify({
+      name: itemName,
+      unit: itemUnit,
+      qty: itemQty,
+      minQty: itemMinQty,
+    });
     itemModalOpen = true;
   }
 
@@ -139,6 +197,11 @@
     moveNote = "";
     moveError = null;
     moveInvalidField = null;
+    moveInitialSnapshot = JSON.stringify({
+      type: moveType,
+      qty: moveQty,
+      note: moveNote,
+    });
     moveModalOpen = true;
   }
 
@@ -265,42 +328,39 @@
 </script>
 
 <svelte:head>
-  <title>Stok Bahan &amp; ATK — {storeDisplayName}</title>
+  <title>Stok Bahan &amp; ATK - {storeDisplayName}</title>
 </svelte:head>
 
-<div class="page-shell">
-  <header class="page-header">
-    <div>
-      <h1 class="page-title">Stok Bahan & ATK</h1>
-      <p class="page-subtitle">Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan</p>
+<div class="stok-page">
+  <header class="page-head">
+    <div class="page-head-text">
+      <h1 class="page-title">Stok bahan &amp; ATK</h1>
+      <p class="page-subtitle">Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan.</p>
     </div>
-    <button type="button" class="btn btn-primary" onclick={openCreateItem}>
+    <button type="button" class="btn-tactile btn-tactile-primary" onclick={openCreateItem}>
       <Icon name="plus" size={16} />
-      Tambah Item Stok
+      <span>Tambah item stok</span>
     </button>
   </header>
 
   {#if !loading && lowCount > 0}
-    <div class="low-alert" role="region" aria-label="Peringatan stok menipis">
-      <div class="low-alert-left">
-        <Icon name="alert" size={18} />
-        <span>
-          Ada <strong class="tabular">{lowCount}</strong> item stok menipis (sama atau di bawah batas minimum).
-        </span>
-      </div>
+    <div class="low-notice" role="region" aria-label="Peringatan stok menipis">
+      <p class="low-notice-text">
+        Ada <span class="tabular">{lowCount}</span> item stok menipis (sama atau di bawah batas minimum).
+      </p>
       <button
         type="button"
-        class="btn btn-secondary btn-sm"
+        class="btn-tactile btn-tactile-secondary btn-tactile-compact"
         aria-pressed={onlyLowStock}
         onclick={() => (onlyLowStock = !onlyLowStock)}
       >
-        {onlyLowStock ? "Tampilkan Semua" : "Lihat Stok Menipis"}
+        {onlyLowStock ? "Tampilkan semua" : "Lihat stok menipis"}
       </button>
     </div>
   {/if}
 
-  <section class="card toolbar">
-    <div class="search-box">
+  <div class="toolbar">
+    <div class="search-well">
       <Icon name="search" size={16} />
       <label class="sr-only" for="stok-search">Cari item stok</label>
       <input
@@ -308,13 +368,13 @@
         id="stok-search"
         type="text"
         class="search-input"
-        placeholder="Cari nama barang atau satuan…"
+        placeholder="Cari barang atau satuan…"
         bind:value={searchQuery}
       />
       {#if searchQuery}
         <button
           type="button"
-          class="search-clear"
+          class="search-clear touch-target"
           aria-label="Hapus pencarian"
           onclick={() => {
             searchQuery = "";
@@ -325,26 +385,56 @@
         </button>
       {/if}
     </div>
-    <label class="checkbox-label">
-      <input type="checkbox" bind:checked={onlyLowStock} />
-      <span>Hanya stok menipis</span>
-    </label>
-  </section>
+
+    <div class="segmented" role="radiogroup" aria-label="Filter status stok">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={!onlyLowStock}
+        tabindex={!onlyLowStock ? 0 : -1}
+        class={["segmented-option touch-target", !onlyLowStock && "active"]}
+        onclick={() => (onlyLowStock = false)}
+        onkeydown={handleLowFilterKeydown}
+      >
+        Semua
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={onlyLowStock}
+        tabindex={onlyLowStock ? 0 : -1}
+        class={["segmented-option touch-target", onlyLowStock && "active"]}
+        onclick={() => (onlyLowStock = true)}
+        onkeydown={handleLowFilterKeydown}
+      >
+        Stok menipis
+      </button>
+    </div>
+  </div>
 
   {#if error}
-    <ErrorBanner message={error} onretry={loadAll} />
+    <ErrorBanner
+      variant="empty"
+      title="Gagal memuat daftar stok."
+      message={error}
+      onretry={loadAll}
+    />
   {:else if loading}
-    <div class="card state-box" role="status" aria-live="polite">Memuat daftar stok…</div>
+    <div class="loading-panel" role="status" aria-live="polite" aria-busy="true">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      <span>Memuat daftar stok…</span>
+    </div>
   {:else if filteredItems.length === 0}
     {@const q = searchQuery.trim()}
     <EmptyState
+      icon={q ? "search" : "stock"}
       title={q && onlyLowStock
         ? `Tidak ada stok menipis untuk "${q}"`
         : q
           ? `Tidak ada hasil untuk "${q}"`
           : onlyLowStock
-            ? "Tidak ada stok menipis"
-            : "Belum ada item stok"}
+            ? "Tidak ada stok menipis."
+            : "Belum ada item stok."}
       description={q
         ? "Coba kata kunci lain atau reset filter untuk melihat semua barang."
         : onlyLowStock
@@ -355,81 +445,77 @@
         {#if q || onlyLowStock}
           <button
             type="button"
-            class="btn btn-secondary btn-sm"
+            class="btn btn-secondary"
             onclick={() => {
               searchQuery = "";
               onlyLowStock = false;
             }}
           >
-            Reset Filter
+            Reset filter
           </button>
         {:else}
-          <button type="button" class="btn btn-primary btn-sm" onclick={openCreateItem}>
-            Tambah Item Stok
+          <button type="button" class="btn btn-primary" onclick={openCreateItem}>
+            Tambah item stok
           </button>
         {/if}
       {/snippet}
     </EmptyState>
   {:else}
-    <div class="table-wrap" role="region" aria-label="Tabel daftar stok barang">
-      <table class="table">
+    <!-- Scrollable table without forced focusable children keeps keyboard scrolling accessible -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="tactile-table-wrap" role="region" aria-label="Tabel daftar stok barang" tabindex="0">
+      <table class="tactile-table">
         <caption class="sr-only">Daftar stok barang dan batas minimum</caption>
         <thead>
           <tr>
-            <th scope="col">Nama Barang</th>
-            <th scope="col" class="num-col">Stok Saat Ini</th>
-            <th scope="col" class="num-col">Batas Min.</th>
+            <th scope="col">Nama barang</th>
+            <th scope="col">Stok saat ini</th>
+            <th scope="col">Batas min.</th>
             <th scope="col">Status</th>
             <th scope="col" class="actions-col">Aksi</th>
           </tr>
         </thead>
         <tbody>
           {#each filteredItems as item (item.id)}
-            <tr class={item.isLow ? "low-row" : undefined}>
+            <tr>
+              <td class="primary-cell">
+                <span class="cell-truncate" title={item.name}>{item.name}</span>
+              </td>
+              <td class="tabular">{formatQty(item.qty)} {item.unit}</td>
+              <td class="tabular">{formatQty(item.minQty)} {item.unit}</td>
               <td>
-                <div class="item-name wrap-anywhere">{item.name}</div>
-                <div class="item-unit">Satuan: {item.unit}</div>
-              </td>
-              <td class="num-col">
-                <strong>{formatQty(item.qty)}</strong> {item.unit}
-              </td>
-              <td class="num-col">
-                {formatQty(item.minQty)} {item.unit}
-              </td>
-              <td>
-                {#if item.isLow}
-                  <span class="badge badge-warning">Stok Menipis</span>
-                {:else}
-                  <span class="badge badge-success">Aman</span>
-                {/if}
+                <span class={["status-cell", item.isLow ? "status-warning" : "status-success"]}>
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <span>{item.isLow ? "Stok menipis" : "Aman"}</span>
+                </span>
               </td>
               <td class="actions-col">
                 <div class="row-actions">
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
+                    class="row-pill row-pill-icon touch-target"
                     onclick={() => openMove(item, "in")}
                   >
                     <Icon name="plus" size={14} />
-                    Masuk
+                    <span>Masuk</span>
                   </button>
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
+                    class="row-pill touch-target"
                     onclick={() => openMove(item, "adjust")}
                   >
                     Koreksi
                   </button>
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
+                    class="row-pill touch-target"
                     onclick={() => openEditItem(item)}
                   >
                     Ubah
                   </button>
                   <button
                     type="button"
-                    class="btn btn-danger-outline btn-sm"
+                    class="row-icon-danger touch-target"
                     aria-label={`Hapus ${item.name}`}
                     onclick={() => (deleteTarget = item)}
                   >
@@ -447,49 +533,60 @@
   <!-- Riwayat Pergerakan Stok -->
   <section class="movements-section" aria-label="Riwayat pergerakan stok">
     <div class="mov-header">
-      <div>
-        <h2 class="mov-title">Riwayat Pergerakan Stok</h2>
-        <p class="mov-sub">60 pergerakan terbaru (masuk, keluar transaksi, dan koreksi)</p>
+      <div class="mov-head-text">
+        <h2 class="mov-title">Riwayat pergerakan stok</h2>
+        <p class="mov-sub">60 pergerakan terbaru (masuk, keluar transaksi, dan koreksi).</p>
       </div>
       <div class="mov-filter">
         <label class="sr-only" for="mov-item-filter">Filter barang</label>
-        <select
-          id="mov-item-filter"
-          class="select"
-          bind:value={movementFilterItemId}
-          onchange={reloadMovements}
-        >
-          <option value="">Semua Barang</option>
-          {#each items as item (item.id)}
-            <option value={item.id}>{item.name}</option>
-          {/each}
-        </select>
+        <span class="select-wrap">
+          <select
+            id="mov-item-filter"
+            class="tactile-select-trigger"
+            bind:value={movementFilterItemId}
+            onchange={reloadMovements}
+          >
+            <option value="">Semua barang</option>
+            {#each items as item (item.id)}
+              <option value={item.id}>{item.name}</option>
+            {/each}
+          </select>
+          <span class="select-chevron" aria-hidden="true">
+            <Icon name="chevron-down" size={16} />
+          </span>
+        </span>
       </div>
     </div>
 
     {#if movementsError}
-      <ErrorBanner message={movementsError} onretry={reloadMovements} />
+      <ErrorBanner
+        variant="empty"
+        title="Gagal memuat riwayat pergerakan."
+        message={movementsError}
+        onretry={reloadMovements}
+      />
     {:else if movements.length === 0}
       {@const filteredItem = movementFilterItemId ? itemMap.get(movementFilterItemId) : undefined}
       <EmptyState
+        icon="history"
         title={filteredItem
           ? `Belum ada pergerakan untuk "${filteredItem.name}"`
-          : "Belum ada riwayat pergerakan"}
+          : "Belum ada riwayat pergerakan."}
         description={filteredItem
           ? "Barang ini belum memiliki catatan masuk, keluar, atau koreksi stok."
-          : "Pergerakan stok akan tercatat otomatis saat barang masuk, koreksi, atau transaksi kasir."}
+          : "Pergerakan stok tercatat otomatis saat barang masuk, koreksi, atau transaksi kasir."}
       >
         {#snippet action()}
           {#if movementFilterItemId}
             <button
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary"
               onclick={() => {
                 movementFilterItemId = "";
                 reloadMovements();
               }}
             >
-              Tampilkan Semua Barang
+              Tampilkan semua barang
             </button>
           {/if}
         {/snippet}
@@ -497,39 +594,43 @@
     {:else}
       <!-- Scrollable table without focusable children needs tabindex="0" for keyboard scrolling (WCAG 2.1.1) -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div class="table-wrap" role="region" aria-label="Tabel riwayat pergerakan stok" tabindex="0">
-        <table class="table">
+      <div class="tactile-table-wrap" role="region" aria-label="Tabel riwayat pergerakan stok" tabindex="0">
+        <table class="tactile-table">
           <caption class="sr-only">Riwayat 60 pergerakan stok terbaru</caption>
           <thead>
             <tr>
               <th scope="col">Waktu</th>
               <th scope="col">Barang</th>
               <th scope="col">Jenis</th>
-              <th scope="col" class="num-col">Jumlah</th>
+              <th scope="col">Jumlah</th>
               <th scope="col">Catatan</th>
             </tr>
           </thead>
           <tbody>
             {#each movements as mov (mov.id)}
               {@const stk = itemMap.get(mov.stockItemId)}
+              {@const itemLabel = stk ? stk.name : mov.stockItemId}
               <tr>
-                <td class="tabular time-cell">{formatDateTime(mov.createdAt)}</td>
-                <td class="wrap-anywhere">{stk ? stk.name : mov.stockItemId}</td>
+                <td class="primary-cell tabular">{formatDateTime(mov.createdAt)}</td>
+                <td>
+                  <span class="cell-truncate" title={itemLabel}>{itemLabel}</span>
+                </td>
                 <td>
                   <span
                     class={[
-                      "badge",
+                      "status-cell",
                       mov.type === "in"
-                        ? "badge-success"
+                        ? "status-success"
                         : mov.type === "out"
-                          ? "badge-neutral"
-                          : "badge-warning",
+                          ? "status-neutral"
+                          : "status-warning",
                     ]}
                   >
-                    {movementTypeLabel(mov.type)}
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span>{movementTypeLabel(mov.type)}</span>
                   </span>
                 </td>
-                <td class="num-col">
+                <td class="tabular">
                   {#if mov.type === "in"}
                     +{formatQty(mov.qty)}
                   {:else if mov.type === "out"}
@@ -541,7 +642,13 @@
                     {stk.unit}
                   {/if}
                 </td>
-                <td class="wrap-anywhere text-secondary">{mov.note || "-"}</td>
+                <td>
+                  {#if mov.note}
+                    <span class="cell-truncate" title={mov.note}>{mov.note}</span>
+                  {:else}
+                    <span class="empty-dash">–</span>
+                  {/if}
+                </td>
               </tr>
             {/each}
           </tbody>
@@ -554,11 +661,12 @@
 <!-- Modal Tambah/Ubah Item Stok -->
 <Modal
   open={itemModalOpen}
-  title={editingId ? "Ubah Item Stok" : "Tambah Item Stok"}
+  title={editingId ? "Ubah item stok" : "Tambah item stok"}
+  width="620px"
+  closeOnBackdrop={!itemSaving && !itemDirty}
   onclose={() => {
     if (!itemSaving) itemModalOpen = false;
   }}
-  width="460px"
 >
   <form
     id="stock-item-form"
@@ -567,11 +675,11 @@
     onsubmit={handleItemSave}
     novalidate
   >
-    <label class="field">
-      <span class="field-label">Nama Barang</span>
+    <label class="well-field">
+      <span class="well-label">Nama barang</span>
       <input
         type="text"
-        class="input"
+        class="well-input"
         data-field="item-name"
         placeholder="Contoh: Kertas HVS A4 70gr"
         bind:value={itemName}
@@ -586,11 +694,11 @@
       />
     </label>
 
-    <label class="field">
-      <span class="field-label">Satuan</span>
+    <label class="well-field">
+      <span class="well-label">Satuan</span>
       <input
         type="text"
-        class="input"
+        class="well-input"
         data-field="item-unit"
         placeholder="Contoh: lembar, botol, pcs, roll"
         bind:value={itemUnit}
@@ -606,13 +714,13 @@
     </label>
 
     <div class="form-row-2">
-      <label class="field">
-        <span class="field-label">{editingId ? "Stok Saat Ini" : "Stok Awal"}</span>
+      <label class="well-field">
+        <span class="well-label">{editingId ? "Stok saat ini" : "Stok awal"}</span>
         <input
           type="number"
           min="0"
           step="any"
-          class="input tabular"
+          class="well-input tabular"
           data-field="item-qty"
           bind:value={itemQty}
           disabled={Boolean(editingId)}
@@ -627,13 +735,13 @@
         />
       </label>
 
-      <label class="field">
-        <span class="field-label">Batas Minimum</span>
+      <label class="well-field">
+        <span class="well-label">Batas minimum</span>
         <input
           type="number"
           min="0"
           step="any"
-          class="input tabular"
+          class="well-input tabular"
           data-field="item-min-qty"
           bind:value={itemMinQty}
           aria-invalid={itemInvalidField === "item-min-qty" ? "true" : undefined}
@@ -650,8 +758,7 @@
 
     {#if editingId}
       <p class="field-hint">
-        Perubahan jumlah stok item yang sudah ada hanya dapat dilakukan melalui tombol
-        <strong>Masuk</strong> atau <strong>Koreksi</strong>.
+        Perubahan jumlah stok item yang sudah ada dilakukan melalui tombol Masuk atau Koreksi.
       </p>
     {/if}
 
@@ -679,7 +786,16 @@
       class="btn btn-primary"
       aria-disabled={itemSaving ? "true" : undefined}
     >
-      {itemSaving ? "Menyimpan…" : "Simpan"}
+      <span class="btn-label-slot">
+        {#if itemSaving}
+          <span class="btn-label-state">
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span>Menyimpan…</span>
+          </span>
+        {:else}
+          <span class="btn-label-state">Simpan</span>
+        {/if}
+      </span>
     </button>
   {/snippet}
 </Modal>
@@ -687,11 +803,12 @@
 <!-- Modal Pergerakan Stok -->
 <Modal
   open={moveModalOpen}
-  title={moveTarget ? `Pergerakan Stok: ${moveTarget.name}` : "Pergerakan Stok"}
+  title={moveTarget ? `Pergerakan stok: ${moveTarget.name}` : "Pergerakan stok"}
+  width="620px"
+  closeOnBackdrop={!moveSaving && !moveDirty}
   onclose={() => {
     if (!moveSaving) moveModalOpen = false;
   }}
-  width="460px"
 >
   {#if moveTarget}
     <form
@@ -701,80 +818,65 @@
       onsubmit={handleMoveSubmit}
       novalidate
     >
-      <div class="current-stock-box tabular">
-        <span>Stok Saat Ini</span>
-        <strong>{formatQty(moveTarget.qty)} {moveTarget.unit}</strong>
+      <div class="current-stock-row tabular">
+        <span class="current-stock-label">Stok saat ini</span>
+        <span class="current-stock-val">{formatQty(moveTarget.qty)} {moveTarget.unit}</span>
       </div>
 
-      <div class="field">
-        <span id="move-type-label" class="field-label">Jenis Pergerakan</span>
-        <div class="move-type-group" role="group" aria-labelledby="move-type-label">
+      <div class="well-field">
+        <span id="move-type-label" class="well-label">Jenis pergerakan</span>
+        <div class="segmented segmented-modal" role="radiogroup" aria-labelledby="move-type-label">
           <button
             type="button"
-            class={["type-btn", moveType === "in" && "active"]}
-            aria-pressed={moveType === "in"}
-            onclick={() => {
-              moveType = "in";
-              moveQty = 1;
-              moveError = null;
-              moveInvalidField = null;
-            }}
+            role="radio"
+            aria-checked={moveType === "in"}
+            tabindex={moveType === "in" ? 0 : -1}
+            class={["segmented-option touch-target", moveType === "in" && "active"]}
+            onclick={() => setMoveType("in")}
+            onkeydown={handleMoveTypeKeydown}
           >
-            {#if moveType === "in"}
-              <Icon name="check" size={14} />
-            {/if}
-            <span>Barang Masuk (+)</span>
+            Barang masuk (+)
           </button>
           <button
             type="button"
-            class={["type-btn", moveType === "out" && "active"]}
-            aria-pressed={moveType === "out"}
-            onclick={() => {
-              moveType = "out";
-              moveQty = 1;
-              moveError = null;
-              moveInvalidField = null;
-            }}
+            role="radio"
+            aria-checked={moveType === "out"}
+            tabindex={moveType === "out" ? 0 : -1}
+            class={["segmented-option touch-target", moveType === "out" && "active"]}
+            onclick={() => setMoveType("out")}
+            onkeydown={handleMoveTypeKeydown}
           >
-            {#if moveType === "out"}
-              <Icon name="check" size={14} />
-            {/if}
-            <span>Barang Keluar (-)</span>
+            Barang keluar (-)
           </button>
           <button
             type="button"
-            class={["type-btn", moveType === "adjust" && "active"]}
-            aria-pressed={moveType === "adjust"}
-            onclick={() => {
-              moveType = "adjust";
-              moveQty = moveTarget?.qty ?? 0;
-              moveError = null;
-              moveInvalidField = null;
-            }}
+            role="radio"
+            aria-checked={moveType === "adjust"}
+            tabindex={moveType === "adjust" ? 0 : -1}
+            class={["segmented-option touch-target", moveType === "adjust" && "active"]}
+            onclick={() => setMoveType("adjust")}
+            onkeydown={handleMoveTypeKeydown}
           >
-            {#if moveType === "adjust"}
-              <Icon name="check" size={14} />
-            {/if}
-            <span>Koreksi Fisik (=)</span>
+            Koreksi fisik (=)
           </button>
         </div>
       </div>
 
-      <label class="field">
-        <span class="field-label">
+      <label class="well-field">
+        <span class="well-label">
           {#if moveType === "in"}
-            Jumlah Masuk ({moveTarget.unit})
+            Jumlah masuk ({moveTarget.unit})
           {:else if moveType === "out"}
-            Jumlah Keluar ({moveTarget.unit})
+            Jumlah keluar ({moveTarget.unit})
           {:else}
-            Jumlah Stok Fisik Aktual ({moveTarget.unit})
+            Jumlah stok fisik aktual ({moveTarget.unit})
           {/if}
         </span>
         <input
           type="number"
           min={moveType === "adjust" ? "0" : "0.0001"}
           step="any"
-          class="input tabular"
+          class="well-input tabular"
           data-field="move-qty"
           bind:value={moveQty}
           aria-invalid={moveInvalidField === "move-qty" ? "true" : undefined}
@@ -792,11 +894,11 @@
         {@const adjustDelta = Math.round((movePreviewQty - moveTarget.qty) * 10000) / 10000}
         <div class="preview-line tabular">
           Stok setelah simpan:
-          <strong class={movePreviewQty < 0 ? "text-danger" : ""}>
+          <span class={["preview-val", movePreviewQty < 0 && "text-danger"]}>
             {formatQty(movePreviewQty)} {moveTarget.unit}
-          </strong>
+          </span>
           {#if moveType === "adjust"}
-            <span>
+            <span class="preview-delta">
               (selisih: {adjustDelta > 0 ? `+${formatQty(adjustDelta)}` : formatQty(adjustDelta)}
               {moveTarget.unit})
             </span>
@@ -804,11 +906,13 @@
         </div>
       {/if}
 
-      <label class="field">
-        <span class="field-label">Catatan (opsional)</span>
+      <label class="well-field">
+        <span class="well-label">
+          Catatan <span class="meta-optional">(opsional)</span>
+        </span>
         <input
           type="text"
-          class="input"
+          class="well-input"
           placeholder={moveType === "in"
             ? "Contoh: Beli 2 dus kertas dari supplier"
             : "Contoh: Hasil hitung ulang rak"}
@@ -841,7 +945,16 @@
       class="btn btn-primary"
       aria-disabled={moveSaving ? "true" : undefined}
     >
-      {moveSaving ? "Menyimpan…" : "Simpan Pergerakan"}
+      <span class="btn-label-slot">
+        {#if moveSaving}
+          <span class="btn-label-state">
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span>Menyimpan…</span>
+          </span>
+        {:else}
+          <span class="btn-label-state">Simpan pergerakan</span>
+        {/if}
+      </span>
     </button>
   {/snippet}
 </Modal>
@@ -852,7 +965,7 @@
   message={deleteTarget
     ? `Barang "${deleteTarget.name}" akan dihapus dari daftar stok aktif dan tidak lagi berkurang otomatis saat transaksi baru. Riwayat pergerakan lama tetap tersimpan.`
     : ""}
-  confirmLabel="Hapus Barang"
+  confirmLabel="Hapus barang"
   danger={true}
   busy={deleteBusy}
   onconfirm={handleDeleteConfirm}
@@ -862,28 +975,178 @@
 />
 
 <style>
-  .low-alert {
+  .stok-page {
+    --stok-focus-ring: var(--text-muted);
+    --stok-well-bg: var(--bg-hover);
+    --stok-well-focus: var(--bg-active);
+    --stok-modal-well-bg: var(--bg-hover);
+    --stok-modal-well-focus: var(--bg-active);
+    --stok-btn-bg: var(--bg-surface);
+    --stok-btn-hover: var(--bg-hover);
+    --stok-btn-shadow:
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --stok-primary-shadow: 0 0 0 1px var(--bg-app);
+    --stok-table-shadow: 0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent);
+    --stok-notice-bg: var(--warning-soft);
+
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: var(--space-6) var(--space-5) var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  :global(:root[data-theme="gelap"]) .stok-page,
+  :global(:root[data-theme="malam"]) .stok-page {
+    --stok-well-bg: var(--bg-subtle);
+    --stok-well-focus: var(--bg-hover);
+    --stok-modal-well-bg: var(--bg-subtle);
+    --stok-modal-well-focus: var(--bg-hover);
+    --stok-btn-bg: var(--bg-hover);
+    --stok-btn-hover: var(--bg-active);
+    --stok-btn-shadow:
+      0 0 0 0.5px var(--border-strong),
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --stok-primary-shadow:
+      0 0 0 0.5px var(--accent-solid),
+      0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --stok-table-shadow: 0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+    --stok-notice-bg: color-mix(in srgb, var(--warning) 14%, var(--bg-surface));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .stok-page {
+      --stok-well-bg: var(--bg-subtle);
+      --stok-well-focus: var(--bg-hover);
+      --stok-modal-well-bg: var(--bg-subtle);
+      --stok-modal-well-focus: var(--bg-hover);
+      --stok-btn-bg: var(--bg-hover);
+      --stok-btn-hover: var(--bg-active);
+      --stok-btn-shadow:
+        0 0 0 0.5px var(--border-strong),
+        0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --stok-primary-shadow:
+        0 0 0 0.5px var(--accent-solid),
+        0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --stok-table-shadow: 0 1px 2px 0 color-mix(in srgb, var(--backdrop) 85%, transparent);
+      --stok-notice-bg: color-mix(in srgb, var(--warning) 14%, var(--bg-surface));
+    }
+  }
+
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .page-head-text {
+    min-width: 0;
+  }
+
+  .page-title {
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 28px;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .page-subtitle {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-secondary);
+  }
+
+  .btn-tactile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 8px 12px 8px 10px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    user-select: none;
+    transition:
+      transform 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out);
+  }
+
+  .btn-tactile:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn-tactile:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .btn-tactile-primary {
+    background: var(--accent-solid);
+    color: var(--accent-contrast);
+    box-shadow: var(--stok-primary-shadow);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn-tactile-primary:hover:not(:disabled) {
+      background: var(--accent-solid-hover);
+    }
+  }
+
+  .btn-tactile-secondary {
+    padding: 8px 12px;
+    background: var(--stok-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--stok-btn-shadow);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn-tactile-secondary:hover:not(:disabled) {
+      background: var(--stok-btn-hover);
+    }
+  }
+
+  .btn-tactile-compact {
+    min-height: 32px;
+    padding: 6px 12px;
+  }
+
+  .low-notice {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+    padding: 12px 16px;
     border-radius: var(--radius-lg);
-    background: var(--warning-soft);
-    border: 1px solid var(--warning-border);
+    background: var(--stok-notice-bg);
+    box-shadow: 0 0 0 0.5px var(--warning-border);
     color: var(--warning);
-    font-size: var(--text-sm);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
   }
 
-  .low-alert-left {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
+  .low-notice-text {
+    margin: 0;
+    flex: 1 1 220px;
+    min-width: 0;
   }
 
   .toolbar {
-    padding: var(--space-3) var(--space-4);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -891,32 +1154,28 @@
     gap: var(--space-3);
   }
 
-  .search-box {
+  .search-well {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1 1 220px;
+    flex: 1 1 240px;
     min-width: 0;
-    max-width: 420px;
+    max-width: 400px;
     min-height: 36px;
     padding: 0 var(--space-2) 0 var(--space-3);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--stok-well-bg);
     color: var(--text-muted);
-    transition:
-      border-color 120ms var(--ease-out),
-      box-shadow 120ms var(--ease-out);
+    transition: background-color 150ms var(--ease-out);
   }
 
-  .search-box:focus-within {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+  .search-well:focus-within {
+    background: var(--stok-well-focus);
   }
 
-  .search-box:has(.search-input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .search-well:has(.search-input:focus-visible) {
+    box-shadow: 0 0 0 2px var(--stok-focus-ring);
   }
 
   .search-input {
@@ -925,9 +1184,14 @@
     border: none;
     background: transparent;
     color: var(--text-primary);
-    font-size: var(--text-sm);
-    line-height: 1.4;
-    padding: 6px 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    padding: 8px 0;
+  }
+
+  .search-input::placeholder {
+    color: var(--text-muted);
   }
 
   .search-input:focus {
@@ -935,75 +1199,372 @@
   }
 
   .search-clear {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-muted);
     flex-shrink: 0;
     transition:
-      background-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .search-clear:active {
+    transform: scale(0.92);
+  }
+
+  .search-clear:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .search-clear:hover {
-      background: var(--bg-hover);
+      background: var(--bg-surface);
       color: var(--text-primary);
     }
   }
 
-  .checkbox-label {
+  .segmented {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     min-height: 36px;
-    font-size: var(--text-sm);
+    padding: 4px;
+    border-radius: var(--radius-full);
+    background: var(--stok-well-bg);
+    flex-shrink: 0;
+  }
+
+  .segmented-modal {
+    width: fit-content;
+    max-width: 100%;
+    background: var(--modal-well-bg, var(--bg-hover));
+  }
+
+  .segmented-modal .segmented-option:focus-visible {
+    outline: 2px solid var(--modal-focus-ring, var(--text-muted));
+    outline-offset: 2px;
+  }
+
+  .segmented-modal .segmented-option.active {
+    background: var(--modal-btn-bg, var(--bg-surface));
+    color: var(--text-primary);
+    box-shadow: var(--modal-btn-shadow);
+  }
+
+  .segmented-option {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    padding: 4px 11px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
     color: var(--text-secondary);
-    cursor: pointer;
-    user-select: none;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    transition:
+      color 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
   }
 
-  .state-box {
-    padding: var(--space-6);
-    text-align: center;
+  .segmented-option:active {
+    transform: scale(0.97);
+  }
+
+  .segmented-option:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .segmented-option:hover:not(.active) {
+      color: var(--text-primary);
+    }
+  }
+
+  .segmented-option.active {
+    background: var(--stok-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--stok-btn-shadow);
+  }
+
+  .loading-panel {
+    padding: 44px var(--space-5);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
     color: var(--text-muted);
-    font-size: var(--text-sm);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
   }
 
-  .low-row {
-    background: var(--warning-soft);
+  :global(:root[data-theme="gelap"]) .loading-panel,
+  :global(:root[data-theme="malam"]) .loading-panel {
+    box-shadow: 0 0 0 0.5px var(--border);
   }
 
-  .item-name {
-    font-weight: 600;
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .loading-panel {
+      box-shadow: 0 0 0 0.5px var(--border);
+    }
   }
 
-  .item-unit {
-    font-size: var(--text-xs);
+  .loading-spinner {
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-full);
+    border: 1.5px solid var(--text-muted);
+    border-top-color: transparent;
+    animation: stok-spin 650ms linear infinite;
+  }
+
+  @keyframes stok-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .loading-spinner {
+      animation: none;
+      opacity: 0.7;
+    }
+  }
+
+  .tactile-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: var(--stok-table-shadow);
+  }
+
+  .tactile-table-wrap:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .tactile-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .tactile-table th,
+  .tactile-table td {
+    height: 38px;
+    padding: 9px 14px;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: 0.5px solid var(--border);
+    white-space: nowrap;
+  }
+
+  .tactile-table td.actions-col {
+    padding: 6px 14px;
+  }
+
+  .tactile-table th + th,
+  .tactile-table td + td {
+    border-left: 0.5px solid var(--border);
+  }
+
+  .tactile-table th {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .tactile-table td {
+    color: var(--text-secondary);
+  }
+
+  .tactile-table td.primary-cell {
+    color: var(--text-primary);
+  }
+
+  .tactile-table tbody tr {
+    transition: background-color 150ms var(--ease-out);
+  }
+
+  .tactile-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tactile-table tbody tr:hover {
+      background: var(--bg-subtle);
+    }
+  }
+
+  .cell-truncate {
+    display: inline-block;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .empty-dash {
+    color: var(--text-muted);
+  }
+
+  .status-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  .status-success {
+    color: var(--success);
+  }
+
+  .status-warning {
+    color: var(--warning);
+  }
+
+  .status-neutral {
     color: var(--text-muted);
   }
 
   .actions-col {
-    text-align: end;
+    width: 1%;
     white-space: nowrap;
   }
 
   .row-actions {
     display: inline-flex;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
   }
 
+  .row-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 10px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--stok-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--stok-btn-shadow);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    user-select: none;
+    transition:
+      transform 150ms var(--ease-out),
+      background-color 150ms var(--ease-out);
+  }
+
+  .row-pill-icon {
+    padding: 0 10px 0 8px;
+  }
+
+  .row-pill:active {
+    transform: scale(0.97);
+  }
+
+  .row-pill:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-pill:hover {
+      background: var(--stok-btn-hover);
+    }
+  }
+
+  .row-icon-danger {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--danger);
+    transition:
+      transform 150ms var(--ease-out),
+      background-color 150ms var(--ease-out);
+  }
+
+  .row-icon-danger:active {
+    transform: scale(0.92);
+  }
+
+  .row-icon-danger:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-icon-danger:hover {
+      background: var(--danger-soft);
+    }
+
+    :global(:root[data-theme="gelap"]) .row-icon-danger:hover,
+    :global(:root[data-theme="malam"]) .row-icon-danger:hover {
+      background: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
+    }
+  }
+
+  /* Movements Section */
   .movements-section {
-    margin-top: var(--space-2);
+    margin-top: var(--space-4);
+    padding-top: var(--space-4);
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-6);
   }
 
   .mov-header {
@@ -1011,19 +1572,27 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-4);
+  }
+
+  .mov-head-text {
+    min-width: 0;
   }
 
   .mov-title {
-    font-size: var(--text-lg);
-    font-weight: 700;
-    line-height: 1.25;
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 28px;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
   }
 
   .mov-sub {
-    font-size: var(--text-xs);
-    line-height: 1.4;
-    color: var(--text-muted);
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-secondary);
   }
 
   .mov-filter {
@@ -1031,24 +1600,56 @@
     max-width: 100%;
   }
 
-  .time-cell {
-    white-space: nowrap;
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
+  .select-wrap {
+    position: relative;
+    display: block;
+    width: 100%;
   }
 
-  .text-secondary {
-    color: var(--text-secondary);
+  .tactile-select-trigger {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 8px 32px 8px 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--stok-btn-bg);
+    color: var(--text-primary);
+    box-shadow: var(--stok-btn-shadow);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    appearance: none;
+    cursor: pointer;
+    transition: background-color 150ms var(--ease-out);
   }
 
-  .text-danger {
-    color: var(--danger);
+  .tactile-select-trigger:focus-visible {
+    outline: 2px solid var(--stok-focus-ring);
+    outline-offset: 2px;
   }
 
+  @media (hover: hover) and (pointer: fine) {
+    .tactile-select-trigger:hover {
+      background: var(--stok-btn-hover);
+    }
+  }
+
+  .select-chevron {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    display: inline-flex;
+    color: var(--text-muted);
+  }
+
+  /* Modal form styles */
   .form-stack {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 20px;
   }
 
   .form-row-2 {
@@ -1057,92 +1658,287 @@
     gap: var(--space-3);
   }
 
-  .current-stock-box {
+  .well-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .well-label {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-primary);
+  }
+
+  .meta-optional {
+    color: var(--text-muted);
+  }
+
+  .well-input {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--modal-well-bg, var(--bg-hover));
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    transition: background-color 150ms var(--ease-out);
+  }
+
+  .well-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .well-input:focus {
+    background: var(--modal-well-focus, var(--bg-active));
+    outline: none;
+    box-shadow: 0 0 0 2px var(--modal-focus-ring, var(--text-muted));
+  }
+
+  .well-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .well-input[aria-invalid="true"] {
+    box-shadow: 0 0 0 1px var(--danger);
+  }
+
+  .well-input[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 2px var(--danger);
+  }
+
+  .current-stock-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-3);
-    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
     background: var(--bg-subtle);
-    border: 1px solid var(--border);
-    font-size: var(--text-sm);
+    box-shadow: 0 0 0 0.5px var(--border);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
   }
 
-  .move-type-group {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .type-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-height: 36px;
-    padding: 8px 6px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-surface);
-    font-size: var(--text-xs);
-    font-weight: 600;
+  .current-stock-label {
     color: var(--text-secondary);
-    transition:
-      background-color 120ms var(--ease-out),
-      border-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
   }
 
-  @media (hover: hover) and (pointer: fine) {
-    .type-btn:hover:not(.active) {
-      background: var(--bg-hover);
-      color: var(--text-primary);
-    }
-  }
-
-  .type-btn.active {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
-  :global(.modal-body) .input[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
-
-  :global(.modal-footer) .btn[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  :global(.modal-footer) .btn[aria-disabled="true"]:active {
-    transform: none;
+  .current-stock-val {
+    color: var(--text-primary);
   }
 
   .preview-line {
-    font-size: var(--text-xs);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
     color: var(--text-secondary);
+  }
+
+  .preview-val {
+    color: var(--text-primary);
+  }
+
+  .preview-val.text-danger {
+    color: var(--danger);
+  }
+
+  .preview-delta {
+    color: var(--text-muted);
   }
 
   .field-hint {
-    font-size: var(--text-xs);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
     color: var(--text-secondary);
     background: var(--bg-subtle);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: 8px 10px;
-    line-height: 1.45;
+    box-shadow: 0 0 0 0.5px var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
   }
 
-  @media (max-width: 560px) {
-    .form-row-2,
-    .move-type-group {
-      grid-template-columns: 1fr;
+  .btn-label-slot {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .btn-label-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .btn-spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: var(--radius-full);
+    border: 1.5px solid currentColor;
+    border-top-color: transparent;
+    animation: stok-spin 650ms linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn-spinner {
+      animation: none;
+      opacity: 0.75;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .search-input,
+    .well-input,
+    .tactile-select-trigger {
+      font-size: 16px;
+    }
+
+    .touch-target::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+
+    .row-actions {
+      gap: 20px;
+    }
+  }
+
+  @media screen and (max-width: 47.99rem) {
+    .stok-page {
+      padding: var(--space-5);
+    }
+
+    .page-head,
+    .mov-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-3);
+    }
+
+    .page-subtitle,
+    .mov-sub {
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .btn-tactile,
+    .btn-tactile-compact {
+      width: 100%;
+      min-height: 44px;
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .low-notice {
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .toolbar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .search-well {
+      max-width: none;
+      flex: 0 0 auto;
+      min-height: 44px;
+      background: var(--bg-surface);
+      box-shadow: var(--stok-btn-shadow);
+    }
+
+    :global(:root[data-theme="gelap"]) .search-well,
+    :global(:root[data-theme="malam"]) .search-well {
+      background: var(--stok-well-bg);
+      box-shadow: none;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :global(:root:not([data-theme])) .search-well {
+        background: var(--stok-well-bg);
+        box-shadow: none;
+      }
+    }
+
+    .search-input {
+      font-size: 16px;
+      line-height: 24px;
+    }
+
+    .segmented {
+      width: 100%;
+      min-height: 42px;
+    }
+
+    .segmented-modal {
+      flex-wrap: wrap;
+      border-radius: var(--radius-md);
+    }
+
+    .segmented-option {
+      flex: 1 1 auto;
+      min-height: 34px;
+      font-size: 14px;
     }
 
     .mov-filter {
       width: 100%;
+    }
+
+    .tactile-select-trigger {
+      min-height: 44px;
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .tactile-table-wrap {
+      scrollbar-width: none;
+    }
+
+    .tactile-table-wrap::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tactile-table th,
+    .tactile-table td {
+      height: 44px;
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .form-row-2 {
+      grid-template-columns: 1fr;
+    }
+
+    .well-label,
+    .current-stock-row {
+      font-size: 15px;
+      line-height: 24px;
+    }
+
+    .well-input {
+      min-height: 44px;
+      font-size: 16px;
+      line-height: 24px;
+    }
+
+    .preview-line,
+    .field-hint {
+      font-size: 14px;
+      line-height: 20px;
     }
   }
 </style>
