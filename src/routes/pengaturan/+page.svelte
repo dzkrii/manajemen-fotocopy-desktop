@@ -24,6 +24,11 @@
   let settingsError = $state<string | null>(null);
   let formError = $state<string | null>(null);
   let savingSettings = $state(false);
+  let storeNameInputEl = $state<HTMLInputElement | null>(null);
+
+  const storeDisplayName = $derived(
+    settingsStore.settings.storeName.trim() || "Toko Fotocopy",
+  );
 
   // Auto-backups state
   let backups = $state<BackupFile[]>([]);
@@ -91,9 +96,11 @@
 
   async function handleSaveSettings(e: SubmitEvent) {
     e.preventDefault();
+    if (savingSettings || anyBackupBusy) return;
     const trimmedName = storeName.trim();
     if (!trimmedName) {
       formError = "Nama toko wajib diisi.";
+      storeNameInputEl?.focus();
       return;
     }
 
@@ -203,6 +210,10 @@
   });
 </script>
 
+<svelte:head>
+  <title>{storeDisplayName} — Pengaturan</title>
+</svelte:head>
+
 <div class="page-shell">
   <header class="page-header">
     <div>
@@ -238,17 +249,29 @@
       {#if settingsError}
         <ErrorBanner message={settingsError} onretry={loadSettings} />
       {:else if loadingSettings}
-        <div class="state-box">Memuat pengaturan toko...</div>
+        <div class="state-box" role="status">Memuat pengaturan toko…</div>
       {:else}
         <form class="store-form" onsubmit={handleSaveSettings} novalidate>
+          <p class="required-legend">
+            <span class="req" aria-hidden="true">*</span> Wajib diisi
+          </p>
+
           <label class="field">
             <span class="field-label">Nama Toko <span class="req" aria-hidden="true">*</span></span>
             <input
+              bind:this={storeNameInputEl}
               type="text"
+              name="storeName"
+              autocomplete="organization"
               class="input"
               placeholder="Contoh: Fotocopy Berkah Jaya"
               bind:value={storeName}
-              disabled={savingSettings || anyBackupBusy}
+              oninput={() => {
+                if (formError) formError = null;
+              }}
+              disabled={anyBackupBusy}
+              aria-invalid={formError ? "true" : undefined}
+              aria-describedby={formError ? "store-form-error" : undefined}
               required
             />
           </label>
@@ -256,11 +279,13 @@
           <label class="field">
             <span class="field-label">Alamat Toko</span>
             <textarea
+              name="storeAddress"
+              autocomplete="street-address"
               class="textarea"
               rows={3}
               placeholder="Contoh: Jl. Ahmad Yani No. 45, Bandung"
               bind:value={storeAddress}
-              disabled={savingSettings || anyBackupBusy}
+              disabled={anyBackupBusy}
             ></textarea>
           </label>
 
@@ -268,25 +293,28 @@
             <span class="field-label">Telepon / WhatsApp</span>
             <input
               type="tel"
+              name="storePhone"
+              autocomplete="tel"
+              inputmode="tel"
               class="input"
               placeholder="Contoh: 0812-3456-7890"
               bind:value={storePhone}
-              disabled={savingSettings || anyBackupBusy}
+              disabled={anyBackupBusy}
             />
           </label>
 
           {#if formError}
-            <p class="inline-error wrap-anywhere" role="alert">{formError}</p>
+            <p id="store-form-error" class="inline-error wrap-word" role="alert">{formError}</p>
           {/if}
 
           <div class="form-actions">
             <button
               type="submit"
               class="btn btn-primary"
-              disabled={savingSettings || anyBackupBusy}
+              aria-disabled={savingSettings || anyBackupBusy ? "true" : undefined}
             >
               <Icon name="check" size={16} />
-              {savingSettings ? "Menyimpan..." : "Simpan Info Toko"}
+              {savingSettings ? "Menyimpan…" : "Simpan Info Toko"}
             </button>
           </div>
         </form>
@@ -317,7 +345,7 @@
             disabled={anyBackupBusy}
           >
             <Icon name="download" size={16} />
-            {exporting ? "Menyimpan..." : "Simpan cadangan ke file…"}
+            {exporting ? "Menyimpan…" : "Simpan Cadangan ke File…"}
           </button>
 
           <button
@@ -327,7 +355,7 @@
             disabled={anyBackupBusy}
           >
             <Icon name="upload" size={16} />
-            {importing ? "Memulihkan..." : "Pulihkan dari file…"}
+            {importing ? "Memulihkan…" : "Pulihkan dari File…"}
           </button>
         </div>
 
@@ -365,18 +393,18 @@
             disabled={anyBackupBusy || loadingBackups}
           >
             <Icon name="database" size={14} />
-            {backingUpNow ? "Mencadangkan..." : "Cadangkan sekarang"}
+            {backingUpNow ? "Mencadangkan…" : "Cadangkan Sekarang"}
           </button>
         </div>
 
         {#if backupsError}
           <ErrorBanner message={backupsError} onretry={loadBackups} />
         {:else if loadingBackups}
-          <div class="state-box">Memuat daftar cadangan otomatis...</div>
+          <div class="state-box" role="status">Memuat daftar cadangan otomatis…</div>
         {:else if backups.length === 0}
           <EmptyState
             title="Belum ada cadangan otomatis"
-            description="Klik 'Cadangkan sekarang' untuk membuat salinan database lokal pertama Anda."
+            description="Pilih 'Cadangkan Sekarang' untuk membuat salinan database lokal pertama Anda."
           >
             {#snippet action()}
               <button
@@ -386,18 +414,18 @@
                 disabled={anyBackupBusy}
               >
                 <Icon name="database" size={14} />
-                Cadangkan sekarang
+                Cadangkan Sekarang
               </button>
             {/snippet}
           </EmptyState>
         {:else}
-          <div class="table-wrap backup-table-wrap">
+          <div class="table-wrap backup-table-wrap" role="region" aria-label="Daftar cadangan otomatis">
             <table class="table">
               <thead>
                 <tr>
                   <th>Nama File</th>
-                  <th>Waktu Dibuat</th>
-                  <th class="num-col">Ukuran</th>
+                  <th class="col-desktop">Waktu Dibuat</th>
+                  <th class="num-col col-desktop">Ukuran</th>
                   <th class="action-col">Aksi</th>
                 </tr>
               </thead>
@@ -405,16 +433,22 @@
                 {#each backups as backup, i (`${backup.name}:${i}`)}
                   <tr>
                     <td class="name-cell">
-                      <span class="mono backup-name wrap-anywhere" title={backup.name}>
+                      <span class="mono backup-name wrap-anywhere">
                         {backup.name}
                       </span>
+                      <div class="backup-mobile-meta tabular">
+                        <span>{formatDateTime(backup.createdAt)}</span>
+                        <span aria-hidden="true">•</span>
+                        <span>{formatBytes(backup.sizeBytes)}</span>
+                      </div>
                     </td>
-                    <td class="time-cell tabular">{formatDateTime(backup.createdAt)}</td>
-                    <td class="num-col">{formatBytes(backup.sizeBytes)}</td>
+                    <td class="time-cell tabular col-desktop">{formatDateTime(backup.createdAt)}</td>
+                    <td class="num-col col-desktop">{formatBytes(backup.sizeBytes)}</td>
                     <td class="action-col">
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"
+                        aria-label={`Pulihkan cadangan ${backup.name}`}
                         onclick={() => (restoreTarget = backup)}
                         disabled={anyBackupBusy}
                       >
@@ -458,7 +492,7 @@
   message={restoreTarget
     ? `Seluruh data saat ini akan diganti dengan cadangan "${restoreTarget.name}" (${formatDateTime(restoreTarget.createdAt)}). Cadangan pengaman dari data saat ini akan dibuat otomatis sebelum pemulihan.`
     : ""}
-  confirmLabel="Ya, Pulihkan Data"
+  confirmLabel="Pulihkan Data"
   danger={true}
   busy={restoring}
   onconfirm={handleConfirmRestore}
@@ -501,7 +535,7 @@
 
   .head-text {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 200px;
   }
 
   .title-row {
@@ -530,8 +564,18 @@
     gap: var(--space-3);
   }
 
+  .required-legend {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
   .req {
     color: var(--danger);
+  }
+
+  .wrap-word {
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .inline-error {
@@ -544,6 +588,11 @@
     display: flex;
     justify-content: flex-end;
     padding-top: var(--space-1);
+  }
+
+  .form-actions :global([aria-disabled="true"]) {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .file-actions {
@@ -580,7 +629,7 @@
   }
 
   .last-action-meta {
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text-secondary);
   }
 
@@ -594,10 +643,11 @@
   .backup-table-wrap {
     max-height: 460px;
     overflow: auto;
+    overscroll-behavior: contain;
   }
 
   .name-cell {
-    min-width: 180px;
+    min-width: 140px;
     max-width: 340px;
   }
 
@@ -605,6 +655,10 @@
     font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  .backup-mobile-meta {
+    display: none;
   }
 
   .time-cell {
@@ -634,6 +688,24 @@
       white-space: normal;
       text-align: center;
       width: 100%;
+    }
+
+    .col-desktop {
+      display: none;
+    }
+
+    .name-cell {
+      min-width: 0;
+    }
+
+    .backup-mobile-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
     }
   }
 </style>
