@@ -206,7 +206,7 @@
     flex-shrink: 0;
     padding: 2px 7px;
     border-radius: var(--radius-full);
-    background: var(--accent);
+    background: var(--accent-solid);
     color: var(--accent-contrast);
     font-size: 11px;
     font-weight: 700;

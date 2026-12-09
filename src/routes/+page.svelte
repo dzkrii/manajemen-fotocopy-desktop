@@ -375,31 +375,6 @@
 
 <style>
   .etalase-root {
-    /* Subtle category accents (light) */
-    --cat-fotocopy-bg: #eff6ff;
-    --cat-fotocopy-fg: #1d4ed8;
-    --cat-fotocopy-border: #bfdbfe;
-
-    --cat-print-bg: #eef2ff;
-    --cat-print-fg: #4338ca;
-    --cat-print-border: #c7d2fe;
-
-    --cat-scan-bg: #ecfeff;
-    --cat-scan-fg: #0e7490;
-    --cat-scan-border: #a5f3fc;
-
-    --cat-jilid-bg: #fffbeb;
-    --cat-jilid-fg: #b45309;
-    --cat-jilid-border: #fde68a;
-
-    --cat-laminating-bg: #ecfdf5;
-    --cat-laminating-fg: #047857;
-    --cat-laminating-border: #a7f3d0;
-
-    --cat-atk-bg: #fff1f2;
-    --cat-atk-fg: #be123c;
-    --cat-atk-border: #fecdd3;
-
     display: flex;
     gap: 14px;
     padding: 12px 16px 0;
@@ -410,34 +385,6 @@
     max-width: 1520px;
     margin: 0 auto;
     min-width: 0;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .etalase-root {
-      --cat-fotocopy-bg: rgba(59, 130, 246, 0.16);
-      --cat-fotocopy-fg: #93c5fd;
-      --cat-fotocopy-border: rgba(59, 130, 246, 0.32);
-
-      --cat-print-bg: rgba(99, 102, 241, 0.18);
-      --cat-print-fg: #a5b4fc;
-      --cat-print-border: rgba(129, 140, 248, 0.34);
-
-      --cat-scan-bg: rgba(6, 182, 212, 0.16);
-      --cat-scan-fg: #67e8f9;
-      --cat-scan-border: rgba(34, 211, 238, 0.32);
-
-      --cat-jilid-bg: rgba(245, 158, 11, 0.16);
-      --cat-jilid-fg: #fcd34d;
-      --cat-jilid-border: rgba(251, 191, 36, 0.32);
-
-      --cat-laminating-bg: rgba(16, 185, 129, 0.16);
-      --cat-laminating-fg: #6ee7b7;
-      --cat-laminating-border: rgba(52, 211, 153, 0.32);
-
-      --cat-atk-bg: rgba(244, 63, 94, 0.16);
-      --cat-atk-fg: #fda4af;
-      --cat-atk-border: rgba(251, 113, 133, 0.32);
-    }
   }
 
   .etalase-catalog {

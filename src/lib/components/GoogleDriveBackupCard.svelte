@@ -764,8 +764,8 @@
   }
 
   .toggle-switch.checked {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-solid);
+    border-color: var(--accent-solid);
   }
 
   .toggle-switch:disabled {
@@ -780,7 +780,7 @@
     width: 18px;
     height: 18px;
     border-radius: 9999px;
-    background: #ffffff;
+    background: var(--switch-thumb);
     box-shadow: var(--shadow-sm);
     transition: transform 150ms var(--ease-out);
   }

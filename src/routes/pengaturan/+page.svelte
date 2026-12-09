@@ -14,6 +14,7 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import GoogleDriveBackupCard from "$lib/components/GoogleDriveBackupCard.svelte";
+  import ThemeSelectorCard from "$lib/components/ThemeSelectorCard.svelte";
 
   // Settings form state
   let storeName = $state(settingsStore.settings.storeName);
@@ -207,7 +208,7 @@
     <div>
       <h1 class="page-title">Pengaturan</h1>
       <p class="page-subtitle">
-        Kelola identitas toko, cadangan lokal, dan cadangan Google Drive
+        Kelola identitas toko, tampilan tema, cadangan lokal, dan cadangan Google Drive
       </p>
     </div>
     <button
@@ -222,8 +223,9 @@
   </header>
 
   <div class="settings-layout">
-    <!-- Info Toko -->
-    <section class="card section-card" aria-labelledby="store-info-title">
+    <div class="primary-column">
+      <!-- Info Toko -->
+      <section class="card section-card" aria-labelledby="store-info-title">
       <div class="section-head">
         <div>
           <h2 id="store-info-title" class="section-title">Info Toko</h2>
@@ -289,7 +291,11 @@
           </div>
         </form>
       {/if}
-    </section>
+      </section>
+
+      <!-- Tampilan / Tema -->
+      <ThemeSelectorCard />
+    </div>
 
     <!-- Backup & Pulihkan -->
     <div class="backup-column">
@@ -469,6 +475,7 @@
     align-items: start;
   }
 
+  .primary-column,
   .backup-column {
     display: flex;
     flex-direction: column;

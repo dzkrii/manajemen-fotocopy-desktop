@@ -131,7 +131,7 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgba(15, 23, 42, 0.5);
+    background: var(--backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -184,7 +184,7 @@
     height: 38px;
     border-radius: 50%;
     background: var(--success);
-    color: #ffffff;
+    color: var(--success-contrast);
     display: flex;
     align-items: center;
     justify-content: center;

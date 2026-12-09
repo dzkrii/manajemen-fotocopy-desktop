@@ -6,6 +6,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import ToastHost from "$lib/components/ToastHost.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
+  import { themeStore } from "$lib/stores/theme.svelte";
 
   let { children } = $props();
 
@@ -27,7 +28,12 @@
   );
 
   onMount(() => {
+    themeStore.load();
+    const stopThemeListener = themeStore.startListening();
     settingsStore.load();
+    return () => {
+      stopThemeListener();
+    };
   });
 
   function isActive(href: string): boolean {
@@ -116,7 +122,7 @@
     width: 34px;
     height: 34px;
     border-radius: var(--radius-md);
-    background: var(--accent);
+    background: var(--accent-solid);
     color: var(--accent-contrast);
     font-weight: 800;
     font-size: var(--text-sm);

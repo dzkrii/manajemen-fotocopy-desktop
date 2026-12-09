@@ -756,7 +756,7 @@
     padding: 7px 11px;
     border: 1px solid transparent;
     border-radius: var(--radius-md);
-    background: var(--accent);
+    background: var(--accent-solid);
     color: var(--accent-contrast);
     font-size: 13.5px;
     font-weight: 700;
@@ -782,7 +782,7 @@
 
   @media (hover: hover) and (pointer: fine) {
     .checkout-btn:hover:not(:disabled):not(.blocked) {
-      background: var(--accent-hover);
+      background: var(--accent-solid-hover);
     }
 
     .checkout-btn.blocked:hover:not(:disabled) {
@@ -801,7 +801,7 @@
     flex-shrink: 0;
     padding: 1px 6px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.18);
+    background: var(--accent-kbd-bg);
     font-family: var(--font-mono);
     font-size: 10.5px;
     font-weight: 600;
