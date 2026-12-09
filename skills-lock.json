@@ -238,6 +238,13 @@
       "source": "jakubkrehel/skills",
       "sourceType": "github"
     },
+    "tactile-design": {
+      "commit": "30495a2db7cb59a72bacea106118ffeab7af00d9",
+      "computedHash": "23c06c15c538283067534fa2d36d5338c500c4828e9e9615f9660d0fe98a2f13",
+      "skillPath": "skills/tactile-design/SKILL.md",
+      "source": "kosta4a/tactile-design",
+      "sourceType": "github"
+    },
     "upskill": {
       "commit": "185cb53a3035d48212cb9b553770400c89e249f3",
       "computedHash": "4fbebf3823e52e1515645f560cad8ed16e3ad63fd8c741d771f1c5851f497cf7",
