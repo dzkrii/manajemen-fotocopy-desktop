@@ -78,7 +78,7 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgba(15, 23, 42, 0.48);
+    background: var(--backdrop);
     display: flex;
     align-items: center;
     justify-content: center;

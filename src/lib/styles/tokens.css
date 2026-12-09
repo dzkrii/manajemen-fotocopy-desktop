@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -31,7 +31,7 @@
   /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  /* Light Palette */
+  /* Default Light Palette ("Terang") */
   --bg-app: #f4f5f7;
   --bg-surface: #ffffff;
   --bg-subtle: #f8f9fb;
@@ -43,17 +43,21 @@
 
   --text-primary: #111827;
   --text-secondary: #4b5563;
-  --text-muted: #6b7280;
+  --text-muted: #5c6472;
 
   --accent: #1d4ed8;
   --accent-hover: #1e40af;
+  --accent-solid: #1d4ed8;
+  --accent-solid-hover: #1e40af;
   --accent-soft: #eff6ff;
   --accent-border: #bfdbfe;
   --accent-contrast: #ffffff;
+  --accent-kbd-bg: rgba(255, 255, 255, 0.2);
 
   --success: #047857;
   --success-soft: #ecfdf5;
   --success-border: #a7f3d0;
+  --success-contrast: #ffffff;
 
   --warning: #b45309;
   --warning-soft: #fffbeb;
@@ -63,13 +67,277 @@
   --danger-hover: #991b1b;
   --danger-soft: #fef2f2;
   --danger-border: #fecaca;
+  --danger-solid: #b91c1c;
+  --danger-solid-hover: #991b1b;
+  --danger-contrast: #ffffff;
+
+  --backdrop: rgba(15, 23, 42, 0.48);
+  --switch-thumb: #ffffff;
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+
+  /* Category accents (Terang) */
+  --cat-fotocopy-bg: #eff6ff;
+  --cat-fotocopy-fg: #1d4ed8;
+  --cat-fotocopy-border: #bfdbfe;
+
+  --cat-print-bg: #eef2ff;
+  --cat-print-fg: #4338ca;
+  --cat-print-border: #c7d2fe;
+
+  --cat-scan-bg: #ecfeff;
+  --cat-scan-fg: #0e7490;
+  --cat-scan-border: #a5f3fc;
+
+  --cat-jilid-bg: #fffbeb;
+  --cat-jilid-fg: #b45309;
+  --cat-jilid-border: #fde68a;
+
+  --cat-laminating-bg: #ecfdf5;
+  --cat-laminating-fg: #047857;
+  --cat-laminating-border: #a7f3d0;
+
+  --cat-atk-bg: #fff1f2;
+  --cat-atk-fg: #be123c;
+  --cat-atk-border: #fecdd3;
 }
 
+/* Explicit light theme: Terang */
+:root[data-theme="terang"] {
+  color-scheme: light;
+}
+
+/* Warm light theme: Krem Hangat */
+:root[data-theme="krem"] {
+  color-scheme: light;
+
+  --bg-app: #f3ede2;
+  --bg-surface: #fffcf5;
+  --bg-subtle: #f8f3ea;
+  --bg-hover: #ede5d8;
+  --bg-active: #e3d9c8;
+
+  --border: #e2d8c7;
+  --border-strong: #c9bca6;
+
+  --text-primary: #1f1a14;
+  --text-secondary: #4d4438;
+  --text-muted: #635748;
+
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-solid: #0f766e;
+  --accent-solid-hover: #115e59;
+  --accent-soft: #e9f6f3;
+  --accent-border: #99dcd2;
+  --accent-contrast: #ffffff;
+  --accent-kbd-bg: rgba(255, 255, 255, 0.22);
+
+  --success: #166534;
+  --success-soft: #e7f6ec;
+  --success-border: #a7dfb9;
+  --success-contrast: #ffffff;
+
+  --warning: #9a4c05;
+  --warning-soft: #fcf3db;
+  --warning-border: #edd393;
+
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+  --danger-soft: #fceceb;
+  --danger-border: #f5bebe;
+  --danger-solid: #b91c1c;
+  --danger-solid-hover: #991b1b;
+  --danger-contrast: #ffffff;
+
+  --backdrop: rgba(31, 26, 20, 0.48);
+  --switch-thumb: #fffcf5;
+
+  --shadow-sm: 0 1px 2px rgba(45, 32, 16, 0.06);
+  --shadow-md: 0 8px 24px rgba(45, 32, 16, 0.14);
+
+  /* Category accents (Krem Hangat) */
+  --cat-fotocopy-bg: #e8f1fc;
+  --cat-fotocopy-fg: #1e40af;
+  --cat-fotocopy-border: #bfd6f8;
+
+  --cat-print-bg: #eceefe;
+  --cat-print-fg: #3730a3;
+  --cat-print-border: #c7ccf9;
+
+  --cat-scan-bg: #e5f6f8;
+  --cat-scan-fg: #0e7490;
+  --cat-scan-border: #a6e5ed;
+
+  --cat-jilid-bg: #fbf1da;
+  --cat-jilid-fg: #92400e;
+  --cat-jilid-border: #f3d99d;
+
+  --cat-laminating-bg: #e7f6ec;
+  --cat-laminating-fg: #166534;
+  --cat-laminating-border: #b0e3c2;
+
+  --cat-atk-bg: #fce9eb;
+  --cat-atk-fg: #be123c;
+  --cat-atk-border: #f7c2c9;
+}
+
+/* Neutral dark theme: Gelap */
+:root[data-theme="gelap"] {
+  color-scheme: dark;
+
+  --bg-app: #0f1218;
+  --bg-surface: #171b24;
+  --bg-subtle: #1d222d;
+  --bg-hover: #252b38;
+  --bg-active: #273247;
+
+  --border: #2a3140;
+  --border-strong: #3c465b;
+
+  --text-primary: #f3f4f6;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-solid: #2563eb;
+  --accent-solid-hover: #1d4ed8;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(96, 165, 250, 0.36);
+  --accent-contrast: #ffffff;
+  --accent-kbd-bg: rgba(255, 255, 255, 0.18);
+
+  --success: #34d399;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(52, 211, 153, 0.3);
+  --success-contrast: #042f22;
+
+  --warning: #fbbf24;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.3);
+
+  --danger: #f87171;
+  --danger-hover: #fca5a5;
+  --danger-soft: rgba(239, 68, 68, 0.15);
+  --danger-border: rgba(248, 113, 113, 0.32);
+  --danger-solid: #c81e1e;
+  --danger-solid-hover: #b91c1c;
+  --danger-contrast: #ffffff;
+
+  --backdrop: rgba(2, 6, 23, 0.68);
+  --switch-thumb: #f8fafc;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.5);
+
+  /* Category accents (Gelap) */
+  --cat-fotocopy-bg: rgba(59, 130, 246, 0.16);
+  --cat-fotocopy-fg: #93c5fd;
+  --cat-fotocopy-border: rgba(59, 130, 246, 0.32);
+
+  --cat-print-bg: rgba(99, 102, 241, 0.18);
+  --cat-print-fg: #a5b4fc;
+  --cat-print-border: rgba(129, 140, 248, 0.34);
+
+  --cat-scan-bg: rgba(6, 182, 212, 0.16);
+  --cat-scan-fg: #67e8f9;
+  --cat-scan-border: rgba(34, 211, 238, 0.32);
+
+  --cat-jilid-bg: rgba(245, 158, 11, 0.16);
+  --cat-jilid-fg: #fcd34d;
+  --cat-jilid-border: rgba(251, 191, 36, 0.32);
+
+  --cat-laminating-bg: rgba(16, 185, 129, 0.16);
+  --cat-laminating-fg: #6ee7b7;
+  --cat-laminating-border: rgba(52, 211, 153, 0.32);
+
+  --cat-atk-bg: rgba(244, 63, 94, 0.16);
+  --cat-atk-fg: #fda4af;
+  --cat-atk-border: rgba(251, 113, 133, 0.32);
+}
+
+/* Midnight blue dark theme: Biru Malam */
+:root[data-theme="malam"] {
+  color-scheme: dark;
+
+  --bg-app: #09111e;
+  --bg-surface: #0f1a2e;
+  --bg-subtle: #16233b;
+  --bg-hover: #1d2d4a;
+  --bg-active: #21375c;
+
+  --border: #233554;
+  --border-strong: #344e78;
+
+  --text-primary: #eef4ff;
+  --text-secondary: #c7d7f0;
+  --text-muted: #8fa7cc;
+
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-solid: #0369a1;
+  --accent-solid-hover: #075985;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --accent-border: rgba(56, 189, 248, 0.36);
+  --accent-contrast: #ffffff;
+  --accent-kbd-bg: rgba(255, 255, 255, 0.18);
+
+  --success: #34d399;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(52, 211, 153, 0.32);
+  --success-contrast: #042f22;
+
+  --warning: #fbbf24;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.32);
+
+  --danger: #fb7185;
+  --danger-hover: #fda4af;
+  --danger-soft: rgba(244, 63, 94, 0.16);
+  --danger-border: rgba(251, 113, 133, 0.34);
+  --danger-solid: #be123c;
+  --danger-solid-hover: #9f1239;
+  --danger-contrast: #ffffff;
+
+  --backdrop: rgba(3, 8, 20, 0.72);
+  --switch-thumb: #eef4ff;
+
+  --shadow-sm: 0 1px 2px rgba(2, 6, 18, 0.45);
+  --shadow-md: 0 12px 28px rgba(2, 6, 18, 0.65);
+
+  /* Category accents (Biru Malam) */
+  --cat-fotocopy-bg: rgba(56, 189, 248, 0.16);
+  --cat-fotocopy-fg: #7dd3fc;
+  --cat-fotocopy-border: rgba(56, 189, 248, 0.34);
+
+  --cat-print-bg: rgba(129, 140, 248, 0.18);
+  --cat-print-fg: #c7d2fe;
+  --cat-print-border: rgba(129, 140, 248, 0.36);
+
+  --cat-scan-bg: rgba(45, 212, 191, 0.16);
+  --cat-scan-fg: #5eead4;
+  --cat-scan-border: rgba(45, 212, 191, 0.34);
+
+  --cat-jilid-bg: rgba(251, 191, 36, 0.16);
+  --cat-jilid-fg: #fde68a;
+  --cat-jilid-border: rgba(251, 191, 36, 0.34);
+
+  --cat-laminating-bg: rgba(52, 211, 153, 0.16);
+  --cat-laminating-fg: #6ee7b7;
+  --cat-laminating-border: rgba(52, 211, 153, 0.34);
+
+  --cat-atk-bg: rgba(251, 113, 133, 0.16);
+  --cat-atk-fg: #fecdd3;
+  --cat-atk-border: rgba(251, 113, 133, 0.34);
+}
+
+/* Fallback when JS has not yet set data-theme */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
     --bg-app: #0f1218;
     --bg-surface: #171b24;
     --bg-subtle: #1d222d;
@@ -83,26 +351,60 @@
     --text-secondary: #cbd5e1;
     --text-muted: #94a3b8;
 
-    --accent: #3b82f6;
-    --accent-hover: #60a5fa;
+    --accent: #60a5fa;
+    --accent-hover: #93c5fd;
+    --accent-solid: #2563eb;
+    --accent-solid-hover: #1d4ed8;
     --accent-soft: rgba(59, 130, 246, 0.16);
-    --accent-border: rgba(59, 130, 246, 0.35);
+    --accent-border: rgba(96, 165, 250, 0.36);
     --accent-contrast: #ffffff;
+    --accent-kbd-bg: rgba(255, 255, 255, 0.18);
 
     --success: #34d399;
     --success-soft: rgba(16, 185, 129, 0.14);
     --success-border: rgba(52, 211, 153, 0.3);
+    --success-contrast: #042f22;
 
     --warning: #fbbf24;
     --warning-soft: rgba(245, 158, 11, 0.14);
     --warning-border: rgba(251, 191, 36, 0.3);
 
     --danger: #f87171;
-    --danger-hover: #ef4444;
+    --danger-hover: #fca5a5;
     --danger-soft: rgba(239, 68, 68, 0.15);
     --danger-border: rgba(248, 113, 113, 0.32);
+    --danger-solid: #c81e1e;
+    --danger-solid-hover: #b91c1c;
+    --danger-contrast: #ffffff;
+
+    --backdrop: rgba(2, 6, 23, 0.68);
+    --switch-thumb: #f8fafc;
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.5);
+
+    --cat-fotocopy-bg: rgba(59, 130, 246, 0.16);
+    --cat-fotocopy-fg: #93c5fd;
+    --cat-fotocopy-border: rgba(59, 130, 246, 0.32);
+
+    --cat-print-bg: rgba(99, 102, 241, 0.18);
+    --cat-print-fg: #a5b4fc;
+    --cat-print-border: rgba(129, 140, 248, 0.34);
+
+    --cat-scan-bg: rgba(6, 182, 212, 0.16);
+    --cat-scan-fg: #67e8f9;
+    --cat-scan-border: rgba(34, 211, 238, 0.32);
+
+    --cat-jilid-bg: rgba(245, 158, 11, 0.16);
+    --cat-jilid-fg: #fcd34d;
+    --cat-jilid-border: rgba(251, 191, 36, 0.32);
+
+    --cat-laminating-bg: rgba(16, 185, 129, 0.16);
+    --cat-laminating-fg: #6ee7b7;
+    --cat-laminating-border: rgba(52, 211, 153, 0.32);
+
+    --cat-atk-bg: rgba(244, 63, 94, 0.16);
+    --cat-atk-fg: #fda4af;
+    --cat-atk-border: rgba(251, 113, 133, 0.32);
   }
 }
