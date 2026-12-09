@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { page } from "$app/state";
+  import { afterNavigate } from "$app/navigation";
   import "$lib/styles/tokens.css";
   import "$lib/styles/global.css";
   import Icon from "$lib/components/Icon.svelte";
@@ -16,8 +17,8 @@
 
   const navItems = [
     { href: "/", label: "Kasir", icon: "cashier" as const },
-    { href: "/riwayat", label: "Riwayat Transaksi", icon: "history" as const },
-    { href: "/layanan", label: "Layanan & Harga", icon: "services" as const },
+    { href: "/riwayat", label: "Riwayat transaksi", icon: "history" as const },
+    { href: "/layanan", label: "Layanan & harga", icon: "services" as const },
     { href: "/stok", label: "Stok", icon: "stock" as const },
     { href: "/laporan", label: "Laporan", icon: "report" as const },
     { href: "/pengaturan", label: "Pengaturan", icon: "settings" as const },
@@ -27,12 +28,26 @@
     settingsStore.settings.storeName.trim() || "Toko Fotocopy",
   );
 
+  let keyboardNavigation = false;
+  afterNavigate(({ from, to }) => {
+    if (from?.url && to?.url && from.url.pathname !== to.url.pathname && keyboardNavigation) {
+      document.getElementById("main-content")?.focus();
+    }
+    keyboardNavigation = false;
+  });
+
   onMount(() => {
+    const onKeydown = (event: KeyboardEvent) => { if (event.key === "Tab" || event.key === "Enter") keyboardNavigation = true; };
+    const onPointer = () => { keyboardNavigation = false; };
+    window.addEventListener("keydown", onKeydown);
+    window.addEventListener("pointerdown", onPointer);
     themeStore.load();
     const stopThemeListener = themeStore.startListening();
     settingsStore.load();
     return () => {
       stopThemeListener();
+      window.removeEventListener("keydown", onKeydown);
+      window.removeEventListener("pointerdown", onPointer);
     };
   });
 
@@ -157,7 +172,7 @@
     font-weight: 700;
     color: var(--text-primary);
     line-height: 1.3;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .brand-mode {
@@ -194,9 +209,8 @@
   }
 
   .nav-link.active {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-    color: var(--accent);
+    background: var(--bg-active);
+    color: var(--text-primary);
     font-weight: 600;
   }
 
@@ -259,6 +273,7 @@
     }
 
     .nav-list {
+      mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 24px), transparent);
       flex-direction: row;
       overflow-x: auto;
       padding: var(--space-2) var(--space-3);

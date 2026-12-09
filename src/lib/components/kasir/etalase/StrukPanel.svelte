@@ -71,7 +71,7 @@
 <aside class="struk-panel" aria-label="Struk transaksi berjalan">
   <header class="struk-header">
     <div class="struk-title-group">
-      <h2 class="struk-title">Struk Berjalan</h2>
+      <h2 class="struk-title">Struk berjalan</h2>
       <span class="struk-count tabular mono">
         {formatQty(ctl.cart.length)} baris · {formatQty(ctl.totalItemsCount)} qty
       </span>
@@ -104,7 +104,7 @@
             {ctl.customerName.trim() || "Catatan tersimpan"}
           </span>
         {:else}
-          <span>Pelanggan &amp; Catatan (opsional)</span>
+          <span>Pelanggan &amp; catatan (opsional)</span>
         {/if}
       </span>
       <span class="customer-chevron" aria-hidden="true">
@@ -284,7 +284,7 @@
     {#if ctl.submitError}
       <div class="submit-error" role="alert">
         <Icon name="alert" size={14} />
-        <span class="wrap-anywhere">{ctl.submitError}</span>
+        <span class="wrap-word">{ctl.submitError}</span>
       </div>
     {/if}
 
@@ -300,11 +300,11 @@
     >
       <span class="checkout-text">
         {#if ctl.submitting}
-          Menyimpan transaksi...
+          Menyimpan transaksi…
         {:else if ctl.cart.length === 0}
           Bayar
         {:else if isInsufficient}
-          Nominal Kurang ({formatRupiah(shortfall)})
+          Nominal kurang ({formatRupiah(shortfall)})
         {:else}
           Bayar · {formatRupiah(ctl.totalAmount)}
         {/if}
@@ -470,7 +470,7 @@
   }
 
   .compact-input:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
     border-color: var(--accent);
     background: var(--bg-surface);
@@ -645,7 +645,11 @@
     font-size: 14px;
     font-weight: 700;
     text-align: right;
-    outline: none;
+  }
+
+  .pay-input:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
   }
 
   .pay-clear {
@@ -670,7 +674,7 @@
 
   .quick-cash-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     gap: 3px;
   }
 
@@ -684,7 +688,7 @@
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
-    transition: transform 100ms var(--ease-out);
+    transition: transform var(--motion-fast) var(--ease-out);
   }
 
   .cash-chip:active:not(:disabled) {

@@ -48,7 +48,7 @@
         <Icon name="check" size={20} />
       </div>
       <div class="success-head-text">
-        <h2 id="success-trx-title" class="success-title">Transaksi Berhasil</h2>
+        <h2 id="success-trx-title" class="success-title">Transaksi berhasil</h2>
         <div class="success-meta">
           <span class="trx-number mono tabular">{transaction.number}</span>
           <span aria-hidden="true">·</span>
@@ -62,13 +62,13 @@
         {#if transaction.customerName}
           <div class="meta-pair">
             <span class="meta-k">Pelanggan</span>
-            <span class="meta-v wrap-anywhere">{transaction.customerName}</span>
+            <span class="meta-v wrap-word">{transaction.customerName}</span>
           </div>
         {/if}
         {#if transaction.note}
           <div class="meta-pair">
             <span class="meta-k">Catatan</span>
-            <span class="meta-v wrap-anywhere">{transaction.note}</span>
+            <span class="meta-v wrap-word">{transaction.note}</span>
           </div>
         {/if}
       </div>
@@ -80,7 +80,7 @@
         {#each transaction.items as item (item.id)}
           <li class="success-item">
             <div class="item-left">
-              <span class="item-name wrap-anywhere">{item.nameSnapshot}</span>
+              <span class="item-name wrap-word">{item.nameSnapshot}</span>
               <span class="item-qty tabular mono">
                 {formatQty(item.qty)} {unitLabel(item.unitSnapshot).toLowerCase()} × {formatRupiah(item.unitPrice)}
               </span>

@@ -183,7 +183,7 @@
   }
 </script>
 
-<svelte:head><title>{storeDisplayName} — Kasir</title></svelte:head>
+<svelte:head><title>{storeDisplayName} · Kasir</title></svelte:head>
 <svelte:window onkeydown={handleWindowKeydown} />
 <header class="page-header kasir-header"><h1 class="page-title">Kasir</h1></header>
 
@@ -199,7 +199,7 @@
             id="etalase-search"
             type="text"
             class="search-input"
-            placeholder="Cari layanan fotocopy, print, jilid..."
+            placeholder="Cari layanan fotocopy, print, jilid…"
             value={ctl.searchQuery}
             oninput={(e) => {
               ctl.searchQuery = e.currentTarget.value;
