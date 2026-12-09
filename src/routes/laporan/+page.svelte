@@ -28,6 +28,10 @@
     settingsStore.settings.storeName.trim() || "Toko Fotocopy",
   );
 
+  const SERVICE_PAGE_SIZE = 20;
+  const DAILY_PAGE_SIZE = 6;
+  const LOW_STOCK_PAGE_SIZE = 6;
+
   let mode = $state<ReportMode>("daily");
   let tabDailyEl = $state<HTMLButtonElement | null>(null);
   let tabRangeEl = $state<HTMLButtonElement | null>(null);
@@ -37,6 +41,8 @@
   let report = $state<DailyReport | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let dailyServicePage = $state(1);
+  let lowStockPage = $state(1);
 
   // Range mode state
   let dateFrom = $state(offsetLocalISO(-6));
@@ -50,6 +56,23 @@
   let rangeLoadedOnce = $state(false);
   let hideEmptyDays = $state(false);
   let activeDayIndex = $state<number | null>(null);
+  let dailyRowsPage = $state(1);
+  let rangeServicePage = $state(1);
+
+  function formatFigureCurrency(amount: number | null | undefined): {
+    display: string;
+    full: string;
+    compact: boolean;
+  } {
+    const full = formatRupiah(amount);
+    const safe = amount ?? 0;
+    const compact = Number.isFinite(safe) && Math.abs(safe) >= 1_000_000;
+    return {
+      display: compact ? formatRupiahCompact(safe) : full,
+      full,
+      compact,
+    };
+  }
 
   const averagePerTransaction = $derived.by(() => {
     if (!report || report.transactionCount <= 0) return 0;
@@ -77,6 +100,45 @@
       return rangeReport.byDay.filter((d) => d.count > 0);
     }
     return rangeReport.byDay;
+  });
+
+  const dailyLowStockTotalPages = $derived(
+    Math.max(1, Math.ceil((report?.lowStock.length ?? 0) / LOW_STOCK_PAGE_SIZE)),
+  );
+  const pagedLowStock = $derived.by(() => {
+    const list = report?.lowStock ?? [];
+    const safePage = Math.min(lowStockPage, dailyLowStockTotalPages);
+    const start = (safePage - 1) * LOW_STOCK_PAGE_SIZE;
+    return list.slice(start, start + LOW_STOCK_PAGE_SIZE);
+  });
+
+  const dailyServiceTotalPages = $derived(
+    Math.max(1, Math.ceil((report?.byService.length ?? 0) / SERVICE_PAGE_SIZE)),
+  );
+  const pagedDailyServices = $derived.by(() => {
+    const list = report?.byService ?? [];
+    const safePage = Math.min(dailyServicePage, dailyServiceTotalPages);
+    const start = (safePage - 1) * SERVICE_PAGE_SIZE;
+    return list.slice(start, start + SERVICE_PAGE_SIZE);
+  });
+
+  const dailyRowsTotalPages = $derived(
+    Math.max(1, Math.ceil(visibleDailyRows.length / DAILY_PAGE_SIZE)),
+  );
+  const pagedDailyRows = $derived.by(() => {
+    const safePage = Math.min(dailyRowsPage, dailyRowsTotalPages);
+    const start = (safePage - 1) * DAILY_PAGE_SIZE;
+    return visibleDailyRows.slice(start, start + DAILY_PAGE_SIZE);
+  });
+
+  const rangeServiceTotalPages = $derived(
+    Math.max(1, Math.ceil((rangeReport?.byService.length ?? 0) / SERVICE_PAGE_SIZE)),
+  );
+  const pagedRangeServices = $derived.by(() => {
+    const list = rangeReport?.byService ?? [];
+    const safePage = Math.min(rangeServicePage, rangeServiceTotalPages);
+    const start = (safePage - 1) * SERVICE_PAGE_SIZE;
+    return list.slice(start, start + SERVICE_PAGE_SIZE);
   });
 
   // Chart geometry constants (inline SVG, responsive via viewBox)
@@ -186,6 +248,8 @@
     error = null;
     try {
       report = await api.reportDaily(selectedDate);
+      dailyServicePage = 1;
+      lowStockPage = 1;
     } catch (err) {
       error = extractErrorMessage(err);
     } finally {
@@ -216,6 +280,8 @@
     try {
       rangeReport = await api.reportRange(dateFrom, dateTo);
       rangeLoadedOnce = true;
+      dailyRowsPage = 1;
+      rangeServicePage = 1;
     } catch (err) {
       rangeError = extractErrorMessage(err);
     } finally {
@@ -284,19 +350,19 @@
   <title>{storeDisplayName} — Laporan</title>
 </svelte:head>
 
-<div class="page-shell">
+<div class="page-shell laporan-page">
   <header class="page-header">
     <div>
       <h1 class="page-title">Laporan</h1>
       <p class="page-subtitle">
         {mode === "daily"
-          ? "Ringkasan omzet harian, metode pembayaran, layanan terlaris, dan stok menipis"
-          : "Analisis omzet dan tren penjualan harian dalam rentang tanggal"}
+          ? "Ringkasan omzet harian, metode pembayaran, layanan terlaris, dan stok menipis."
+          : "Analisis omzet dan tren penjualan harian dalam rentang tanggal."}
       </p>
     </div>
 
     <div class="header-right">
-      <div class="mode-switch" role="tablist" aria-label="Mode laporan">
+      <div class="segmented-track" role="tablist" aria-label="Mode laporan">
         <button
           bind:this={tabDailyEl}
           id="tab-daily"
@@ -305,7 +371,7 @@
           tabindex={mode === "daily" ? 0 : -1}
           aria-selected={mode === "daily"}
           aria-controls="panel-daily"
-          class={["mode-btn", mode === "daily" && "active"]}
+          class={["segmented-option", mode === "daily" && "active"]}
           onclick={() => switchMode("daily")}
           onkeydown={handleTabKeydown}
         >
@@ -319,11 +385,11 @@
           tabindex={mode === "range" ? 0 : -1}
           aria-selected={mode === "range"}
           aria-controls="panel-range"
-          class={["mode-btn", mode === "range" && "active"]}
+          class={["segmented-option", mode === "range" && "active"]}
           onclick={() => switchMode("range")}
           onkeydown={handleTabKeydown}
         >
-          Rentang Tanggal
+          Rentang tanggal
         </button>
       </div>
     </div>
@@ -333,22 +399,24 @@
     <div id="panel-daily" class="tab-panel" role="tabpanel" aria-labelledby="tab-daily">
       <section class="card controls-bar" aria-label="Kontrol tanggal laporan harian">
         <div class="date-controls">
-          <div class="preset-group" role="group" aria-label="Pilihan tanggal cepat">
+          <div class="segmented-track" role="radiogroup" aria-label="Pilihan tanggal cepat">
             <button
               type="button"
-              class={["btn btn-sm", selectedDate === offsetLocalISO(-1) ? "btn-primary" : "btn-secondary"]}
-              aria-pressed={selectedDate === offsetLocalISO(-1)}
+              role="radio"
+              aria-checked={selectedDate === offsetLocalISO(-1)}
+              class={["segmented-option", selectedDate === offsetLocalISO(-1) && "active"]}
               onclick={() => pickDailyDate(offsetLocalISO(-1))}
             >
               Kemarin
             </button>
             <button
               type="button"
-              class={["btn btn-sm", selectedDate === todayLocalISO() ? "btn-primary" : "btn-secondary"]}
-              aria-pressed={selectedDate === todayLocalISO()}
+              role="radio"
+              aria-checked={selectedDate === todayLocalISO()}
+              class={["segmented-option", selectedDate === todayLocalISO() && "active"]}
               onclick={() => pickDailyDate(todayLocalISO())}
             >
-              Hari Ini
+              Hari ini
             </button>
           </div>
           <label class="inline-date-field">
@@ -356,19 +424,19 @@
             <input
               type="date"
               name="dailyDate"
-              class="input date-input"
+              class="input well-input date-input"
               bind:value={selectedDate}
               onchange={loadDailyReport}
             />
           </label>
           <button
             type="button"
-            class="btn btn-secondary btn-sm"
+            class="btn btn-secondary tactile-btn-card"
             onclick={loadDailyReport}
             disabled={loading}
           >
-            <Icon name="refresh" size={14} />
-            Muat Ulang
+            <Icon name="refresh" size={16} />
+            Muat ulang
           </button>
         </div>
       </section>
@@ -376,39 +444,58 @@
       {#if error}
         <ErrorBanner message={error} onretry={loadDailyReport} />
       {:else if loading}
+        <div class="kpi-grid" aria-busy="true" aria-label="Memuat ringkasan harian">
+          {#each [1, 2, 3, 4] as idx (idx)}
+            <div class="card kpi-card">
+              <span class="skeleton-bar w-figure"></span>
+              <span class="skeleton-bar w-label"></span>
+            </div>
+          {/each}
+        </div>
         <div class="card state-box" role="status">Memuat laporan harian…</div>
       {:else if report}
+        {@const revFig = formatFigureCurrency(report.revenue)}
+        {@const avgFig = formatFigureCurrency(averagePerTransaction)}
         <div class="date-banner">
-          Menampilkan laporan untuk <strong>{formatDateLong(report.date)}</strong> (transaksi batal tidak dihitung)
+          Menampilkan laporan untuk <span class="date-emphasis">{formatDateLong(report.date)}</span> (transaksi batal tidak dihitung).
         </div>
 
         <!-- KPI Cards -->
         <section class="kpi-grid" aria-label="Ringkasan harian">
           <div class="card kpi-card">
-            <div class="kpi-label">Total Omzet</div>
-            <div class="kpi-value tabular wrap-word">{formatRupiah(report.revenue)}</div>
+            <div class="kpi-value tabular" title={revFig.compact ? revFig.full : undefined}>
+              {revFig.display}
+            </div>
+            <div class="kpi-label">Total omzet</div>
           </div>
 
           <div class="card kpi-card">
-            <div class="kpi-label">Transaksi Selesai</div>
             <div class="kpi-value tabular">{formatQty(report.transactionCount, 0)}</div>
+            <div class="kpi-label">Transaksi selesai</div>
           </div>
 
           <div class="card kpi-card">
-            <div class="kpi-label">Rata-rata / Transaksi</div>
-            <div class="kpi-value tabular wrap-word">{formatRupiah(averagePerTransaction)}</div>
+            <div class="kpi-value tabular" title={avgFig.compact ? avgFig.full : undefined}>
+              {avgFig.display}
+            </div>
+            <div class="kpi-label">Rata-rata / transaksi</div>
           </div>
 
-          <div class={["card kpi-card", report.lowStock.length > 0 && "kpi-warn"]}>
-            <div class="kpi-label">Item Stok Menipis</div>
-            <div class="kpi-value tabular">{formatQty(report.lowStock.length, 0)}</div>
+          <div class="card kpi-card">
+            <div class="kpi-value kpi-value-row tabular">
+              {#if report.lowStock.length > 0}
+                <span class="kpi-warn-dot" aria-hidden="true"></span>
+              {/if}
+              <span>{formatQty(report.lowStock.length, 0)}</span>
+            </div>
+            <div class="kpi-label">Item stok menipis</div>
           </div>
         </section>
 
         <div class="report-grid">
           <!-- Per Metode Pembayaran -->
           <section class="card panel">
-            <h2 class="panel-title">Per Metode Pembayaran</h2>
+            <h2 class="panel-title">Per metode pembayaran</h2>
             {#if report.byPaymentMethod.length === 0}
               <p class="muted-note">Belum ada data metode pembayaran.</p>
             {:else}
@@ -419,11 +506,14 @@
                     <div class="method-top">
                       <span class="method-name">{paymentMethodLabel(pm.method)}</span>
                       <span class="method-stats tabular">
-                        {pm.count} trx • <strong>{formatRupiah(pm.total)}</strong> ({pct}%)
+                        {pm.count} trx • <span class="method-amount">{formatRupiah(pm.total)}</span> ({pct}%)
                       </span>
                     </div>
                     <div class="bar-track" aria-hidden="true">
-                      <div class="bar-fill" style:width={`${pct}%`}></div>
+                      <div
+                        class={["bar-fill", pct > 0 && "has-value"]}
+                        style:width={`${pct}%`}
+                      ></div>
                     </div>
                   </div>
                 {/each}
@@ -432,31 +522,60 @@
           </section>
 
           <!-- Stok Menipis -->
-          <section class="card panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Stok Menipis Saat Ini</h2>
-              <a href="/stok" class="btn btn-secondary btn-sm">Kelola Stok</a>
-            </div>
-            {#if report.lowStock.length === 0}
-              <p class="ok-note">Semua stok bahan berada di atas batas minimum.</p>
-            {:else}
-              <ul class="low-list">
-                {#each report.lowStock as stk (stk.id)}
-                  <li class="low-item">
-                    <span class="low-name wrap-word">{stk.name}</span>
-                    <span class="badge badge-warning tabular">
-                      Sisa {formatQty(stk.qty)} / min {formatQty(stk.minQty)} {stk.unit}
-                    </span>
-                  </li>
-                {/each}
-              </ul>
+          <div class="section-block">
+            <section class="card panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Stok menipis saat ini</h2>
+                <a href="/stok" class="btn btn-secondary tactile-btn-card">Kelola stok</a>
+              </div>
+              {#if report.lowStock.length === 0}
+                <p class="ok-note">Semua stok bahan berada di atas batas minimum.</p>
+              {:else}
+                <ul class="low-list">
+                  {#each pagedLowStock as stk (stk.id)}
+                    <li class="low-item">
+                      <span class="low-name cell-truncate" title={stk.name}>{stk.name}</span>
+                      <span class="badge tactile-badge badge-warning tabular">
+                        Sisa {formatQty(stk.qty)} / min {formatQty(stk.minQty)} {stk.unit}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+            {#if dailyLowStockTotalPages > 1}
+              {@const lowStart = (lowStockPage - 1) * LOW_STOCK_PAGE_SIZE + 1}
+              {@const lowEnd = Math.min(lowStockPage * LOW_STOCK_PAGE_SIZE, report.lowStock.length)}
+              <nav class="table-pager" aria-label="Navigasi stok menipis">
+                <span class="pager-count tabular">Menampilkan {lowStart}–{lowEnd} dari {report.lowStock.length}</span>
+                <div class="pager-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary tactile-btn"
+                    disabled={lowStockPage <= 1}
+                    onclick={() => (lowStockPage = Math.max(1, lowStockPage - 1))}
+                  >
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary tactile-btn"
+                    disabled={lowStockPage >= dailyLowStockTotalPages}
+                    onclick={() => (lowStockPage = Math.min(dailyLowStockTotalPages, lowStockPage + 1))}
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              </nav>
             {/if}
-          </section>
+          </div>
         </div>
 
         <!-- Per Layanan -->
-        <section class="card panel">
-          <h2 class="panel-title">Rincian Per Layanan</h2>
+        <section class="section-block" aria-labelledby="daily-service-heading">
+          <div class="section-heading-row">
+            <h2 id="daily-service-heading" class="section-heading">Rincian per layanan</h2>
+          </div>
           {#if report.byService.length === 0}
             <EmptyState
               title="Belum ada penjualan layanan pada tanggal ini"
@@ -468,21 +587,50 @@
                 <thead>
                   <tr>
                     <th>Layanan</th>
-                    <th class="num-col">Qty Terjual</th>
-                    <th class="num-col">Total Omzet</th>
+                    <th>Qty terjual</th>
+                    <th>Total omzet</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {#each report.byService as srv (srv.serviceId)}
+                  {#each pagedDailyServices as srv (srv.serviceId)}
                     <tr>
-                      <td class="wrap-word"><strong>{srv.name}</strong></td>
-                      <td class="num-col">{formatQty(srv.qty, 0)}</td>
-                      <td class="num-col"><strong>{formatRupiah(srv.total)}</strong></td>
+                      <td class="col-ident">
+                        <span class="cell-truncate" title={srv.name}>{srv.name}</span>
+                      </td>
+                      <td class="tabular">{formatQty(srv.qty, 0)}</td>
+                      <td class="tabular">{formatRupiah(srv.total)}</td>
                     </tr>
                   {/each}
                 </tbody>
               </table>
             </div>
+            {#if dailyServiceTotalPages > 1}
+              {@const srvStart = (dailyServicePage - 1) * SERVICE_PAGE_SIZE + 1}
+              {@const srvEnd = Math.min(dailyServicePage * SERVICE_PAGE_SIZE, report.byService.length)}
+              <nav class="table-pager" aria-label="Navigasi rincian layanan harian">
+                <span class="pager-count tabular">
+                  Menampilkan {srvStart}–{srvEnd} dari {report.byService.length}
+                </span>
+                <div class="pager-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary tactile-btn"
+                    disabled={dailyServicePage <= 1}
+                    onclick={() => (dailyServicePage = Math.max(1, dailyServicePage - 1))}
+                  >
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary tactile-btn"
+                    disabled={dailyServicePage >= dailyServiceTotalPages}
+                    onclick={() => (dailyServicePage = Math.min(dailyServiceTotalPages, dailyServicePage + 1))}
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              </nav>
+            {/if}
           {/if}
         </section>
       {/if}
@@ -492,38 +640,42 @@
       <!-- Range Mode Controls -->
       <section class="card controls-bar" aria-label="Filter rentang tanggal">
         <div class="range-controls">
-          <div class="preset-group" role="group" aria-label="Pilihan rentang cepat">
+          <div class="segmented-track" role="radiogroup" aria-label="Pilihan rentang cepat">
             <button
               type="button"
-              class={["btn btn-sm", activePreset === "today" ? "btn-primary" : "btn-secondary"]}
-              aria-pressed={activePreset === "today"}
+              role="radio"
+              aria-checked={activePreset === "today"}
+              class={["segmented-option", activePreset === "today" && "active"]}
               onclick={() => applyRangePreset("today")}
             >
-              Hari Ini
+              Hari ini
             </button>
             <button
               type="button"
-              class={["btn btn-sm", activePreset === "7days" ? "btn-primary" : "btn-secondary"]}
-              aria-pressed={activePreset === "7days"}
+              role="radio"
+              aria-checked={activePreset === "7days"}
+              class={["segmented-option", activePreset === "7days" && "active"]}
               onclick={() => applyRangePreset("7days")}
             >
-              7 Hari
+              7 hari
             </button>
             <button
               type="button"
-              class={["btn btn-sm", activePreset === "thisMonth" ? "btn-primary" : "btn-secondary"]}
-              aria-pressed={activePreset === "thisMonth"}
+              role="radio"
+              aria-checked={activePreset === "thisMonth"}
+              class={["segmented-option", activePreset === "thisMonth" && "active"]}
               onclick={() => applyRangePreset("thisMonth")}
             >
-              Bulan Ini
+              Bulan ini
             </button>
             <button
               type="button"
-              class={["btn btn-sm", activePreset === "lastMonth" ? "btn-primary" : "btn-secondary"]}
-              aria-pressed={activePreset === "lastMonth"}
+              role="radio"
+              aria-checked={activePreset === "lastMonth"}
+              class={["segmented-option", activePreset === "lastMonth" && "active"]}
               onclick={() => applyRangePreset("lastMonth")}
             >
-              Bulan Lalu
+              Bulan lalu
             </button>
           </div>
 
@@ -536,12 +688,12 @@
             }}
           >
             <label class="inline-date-field">
-              <span class="field-label">Dari Tanggal</span>
+              <span class="field-label">Dari tanggal</span>
               <input
                 bind:this={rangeFromInputEl}
                 type="date"
                 name="rangeDateFrom"
-                class="input date-input"
+                class="input well-input date-input"
                 bind:value={dateFrom}
                 onchange={handleCustomDateChange}
                 aria-invalid={rangeValidationError ? "true" : undefined}
@@ -549,11 +701,11 @@
               />
             </label>
             <label class="inline-date-field">
-              <span class="field-label">Sampai Tanggal</span>
+              <span class="field-label">Sampai tanggal</span>
               <input
                 type="date"
                 name="rangeDateTo"
-                class="input date-input"
+                class="input well-input date-input"
                 bind:value={dateTo}
                 onchange={handleCustomDateChange}
                 aria-invalid={rangeValidationError ? "true" : undefined}
@@ -562,13 +714,13 @@
             </label>
             <button
               type="submit"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary tactile-btn-card"
               aria-disabled={rangeLoading ? "true" : undefined}
               onclick={(e) => {
                 if (rangeLoading) e.preventDefault();
               }}
             >
-              <Icon name="refresh" size={14} />
+              <Icon name="refresh" size={16} />
               Terapkan
             </button>
           </form>
@@ -576,7 +728,6 @@
 
         {#if rangeValidationError}
           <p id="laporan-range-error" class="range-inline-error wrap-word" role="alert">
-            <Icon name="alert" size={14} />
             <span>{rangeValidationError}</span>
           </p>
         {/if}
@@ -588,34 +739,51 @@
           onretry={() => loadRangeReport()}
         />
       {:else if rangeLoading}
+        <div class="kpi-grid" aria-busy="true" aria-label="Memuat ringkasan rentang tanggal">
+          {#each [1, 2, 3, 4] as idx (idx)}
+            <div class="card kpi-card">
+              <span class="skeleton-bar w-figure"></span>
+              <span class="skeleton-bar w-label"></span>
+            </div>
+          {/each}
+        </div>
         <div class="card state-box" role="status">Memuat laporan rentang tanggal…</div>
       {:else if rangeReport}
+        {@const rangeRevFig = formatFigureCurrency(rangeReport.revenue)}
+        {@const rangeAvgTrxFig = formatFigureCurrency(rangeAveragePerTransaction)}
+        {@const rangeAvgDayFig = formatFigureCurrency(rangeAveragePerDay)}
         <div class="date-banner">
-          Menampilkan laporan <strong>{formatDateShort(rangeReport.dateFrom)}</strong> –
-          <strong>{formatDateShort(rangeReport.dateTo)}</strong>
-          ({formatQty(rangeReport.byDay.length, 0)} hari • {formatQty(activeDaysCount, 0)} hari ada transaksi • transaksi batal tidak dihitung)
+          Menampilkan laporan <span class="date-emphasis">{formatDateShort(rangeReport.dateFrom)}</span> –
+          <span class="date-emphasis">{formatDateShort(rangeReport.dateTo)}</span>
+          ({formatQty(rangeReport.byDay.length, 0)} hari • {formatQty(activeDaysCount, 0)} hari ada transaksi • transaksi batal tidak dihitung).
         </div>
 
         <!-- KPI Cards -->
         <section class="kpi-grid" aria-label="Ringkasan rentang tanggal">
           <div class="card kpi-card">
-            <div class="kpi-label">Total Omzet</div>
-            <div class="kpi-value tabular wrap-word">{formatRupiah(rangeReport.revenue)}</div>
+            <div class="kpi-value tabular" title={rangeRevFig.compact ? rangeRevFig.full : undefined}>
+              {rangeRevFig.display}
+            </div>
+            <div class="kpi-label">Total omzet</div>
           </div>
 
           <div class="card kpi-card">
-            <div class="kpi-label">Transaksi Selesai</div>
             <div class="kpi-value tabular">{formatQty(rangeReport.transactionCount, 0)}</div>
+            <div class="kpi-label">Transaksi selesai</div>
           </div>
 
           <div class="card kpi-card">
-            <div class="kpi-label">Rata-rata / Transaksi</div>
-            <div class="kpi-value tabular wrap-word">{formatRupiah(rangeAveragePerTransaction)}</div>
+            <div class="kpi-value tabular" title={rangeAvgTrxFig.compact ? rangeAvgTrxFig.full : undefined}>
+              {rangeAvgTrxFig.display}
+            </div>
+            <div class="kpi-label">Rata-rata / transaksi</div>
           </div>
 
           <div class="card kpi-card">
-            <div class="kpi-label">Rata-rata / Hari</div>
-            <div class="kpi-value tabular wrap-word">{formatRupiah(rangeAveragePerDay)}</div>
+            <div class="kpi-value tabular" title={rangeAvgDayFig.compact ? rangeAvgDayFig.full : undefined}>
+              {rangeAvgDayFig.display}
+            </div>
+            <div class="kpi-label">Rata-rata / hari</div>
           </div>
         </section>
 
@@ -623,20 +791,20 @@
         <section class="card panel" aria-label="Grafik omzet per hari">
           <div class="panel-head">
             <div>
-              <h2 class="panel-title">Grafik Omzet Harian</h2>
+              <h2 class="panel-title">Grafik omzet harian</h2>
               <p class="panel-sub">
                 {#if inspectedDay}
                   <span class="tabular">
                     {formatDateLong(inspectedDay.date)}:
-                    <strong>{formatRupiah(inspectedDay.total)}</strong>
+                    <span class="method-amount">{formatRupiah(inspectedDay.total)}</span>
                     ({formatQty(inspectedDay.count, 0)} transaksi)
                   </span>
                 {:else}
-                  Arahkan kursor, fokus, atau pilih batang grafik untuk melihat rincian tanggal
+                  Arahkan kursor, fokus, atau pilih batang grafik untuk melihat rincian tanggal.
                 {/if}
               </p>
             </div>
-            <span class="badge badge-neutral tabular">
+            <span class="badge tactile-badge badge-neutral-surface tabular">
               Puncak: {formatRupiah(maxDayRevenue)}
             </span>
           </div>
@@ -646,88 +814,90 @@
             role="region"
             aria-label="Grafik omzet harian"
           >
-            <svg
-              class={["bar-chart", isChartScrollable && "wide"]}
-              viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-              role="group"
-              aria-label={`Grafik batang omzet harian dari ${rangeReport.dateFrom} sampai ${rangeReport.dateTo}`}
-            >
-              <!-- Horizontal Gridlines & Y-Axis Labels -->
-              {#each [0, 0.5, 1] as step (step)}
-                {@const yPos = PLOT_BOTTOM - step * PLOT_H}
-                {@const val = maxDayRevenue > 0 ? Math.round(maxDayRevenue * step) : 0}
-                <line
-                  x1={PLOT_LEFT}
-                  y1={yPos}
-                  x2={PLOT_RIGHT}
-                  y2={yPos}
-                  class={["grid-line", step === 0 && "axis-base"]}
-                />
-                {#if step === 0 || maxDayRevenue > 0}
-                  <text x={PLOT_LEFT - 10} y={yPos + 4} text-anchor="end" class="axis-label">
-                    {step === 0 ? "Rp 0" : formatRupiahCompact(val)}
-                  </text>
-                {/if}
-              {/each}
-
-              <!-- Bars & Hit Targets -->
-              {#each chartBars as bar (bar.day.date)}
-                {#if bar.barH > 0}
-                  <rect
-                    x={bar.barX}
-                    y={bar.barY}
-                    width={bar.barW}
-                    height={bar.barH}
-                    rx={bar.barW >= 6 ? 3 : 1}
-                    class={["chart-bar", activeDayIndex === bar.idx && "active"]}
+            {#key `${rangeReport.dateFrom}:${rangeReport.dateTo}`}
+              <svg
+                class={["bar-chart", isChartScrollable && "wide", activeDayIndex !== null && "has-active"]}
+                viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+                role="group"
+                aria-label={`Grafik batang omzet harian dari ${rangeReport.dateFrom} sampai ${rangeReport.dateTo}`}
+              >
+                <!-- Horizontal Gridlines & Y-Axis Labels -->
+                {#each [0, 0.5, 1] as step (step)}
+                  {@const yPos = PLOT_BOTTOM - step * PLOT_H}
+                  {@const val = maxDayRevenue > 0 ? Math.round(maxDayRevenue * step) : 0}
+                  <line
+                    x1={PLOT_LEFT}
+                    y1={yPos}
+                    x2={PLOT_RIGHT}
+                    y2={yPos}
+                    class={["grid-line", step === 0 && "axis-base"]}
                   />
-                {/if}
-                <rect
-                  x={bar.slotX}
-                  y={PLOT_TOP}
-                  width={bar.slotW}
-                  height={PLOT_H}
-                  fill="transparent"
-                  class="hit-target"
-                  role="button"
-                  tabindex="0"
-                  aria-pressed={activeDayIndex === bar.idx}
-                  aria-label={`${formatDateShort(bar.day.date)}: ${bar.day.count} transaksi, ${formatRupiah(bar.day.total)}`}
-                  onmouseenter={() => (activeDayIndex = bar.idx)}
-                  onmouseleave={() => {
-                    if (activeDayIndex === bar.idx) activeDayIndex = null;
-                  }}
-                  onfocus={() => (activeDayIndex = bar.idx)}
-                  onblur={() => {
-                    if (activeDayIndex === bar.idx) activeDayIndex = null;
-                  }}
-                  onclick={() => (activeDayIndex = bar.idx)}
-                  onkeydown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      activeDayIndex = bar.idx;
-                    }
-                  }}
-                />
-              {/each}
+                  {#if step === 0 || maxDayRevenue > 0}
+                    <text x={PLOT_LEFT - 10} y={yPos + 4} text-anchor="end" class="axis-label">
+                      {step === 0 ? "Rp 0" : formatRupiahCompact(val)}
+                    </text>
+                  {/if}
+                {/each}
 
-              <!-- X-Axis Labels -->
-              {#each xTickIndices as tickIdx (tickIdx)}
-                {@const bar = chartBars[tickIdx]}
-                {#if bar}
-                  {@const centerX = bar.slotX + bar.slotW / 2}
-                  {@const anchor =
-                    tickIdx === 0 && xTickIndices.length > 1
-                      ? "start"
-                      : tickIdx === chartBars.length - 1 && xTickIndices.length > 1
-                        ? "end"
-                        : "middle"}
-                  <text x={centerX} y={PLOT_BOTTOM + 20} text-anchor={anchor} class="axis-label">
-                    {formatAxisDate(bar.day.date)}
-                  </text>
-                {/if}
-              {/each}
-            </svg>
+                <!-- Bars & Hit Targets -->
+                {#each chartBars as bar (bar.day.date)}
+                  {#if bar.barH > 0}
+                    <rect
+                      x={bar.barX}
+                      y={bar.barY}
+                      width={bar.barW}
+                      height={bar.barH}
+                      rx={bar.barW >= 6 ? 3 : 1}
+                      class={["chart-bar", activeDayIndex === bar.idx && "active"]}
+                    />
+                  {/if}
+                  <rect
+                    x={bar.slotX}
+                    y={PLOT_TOP}
+                    width={bar.slotW}
+                    height={PLOT_H}
+                    fill="transparent"
+                    class="hit-target"
+                    role="button"
+                    tabindex="0"
+                    aria-pressed={activeDayIndex === bar.idx}
+                    aria-label={`${formatDateShort(bar.day.date)}: ${bar.day.count} transaksi, ${formatRupiah(bar.day.total)}`}
+                    onmouseenter={() => (activeDayIndex = bar.idx)}
+                    onmouseleave={() => {
+                      if (activeDayIndex === bar.idx) activeDayIndex = null;
+                    }}
+                    onfocus={() => (activeDayIndex = bar.idx)}
+                    onblur={() => {
+                      if (activeDayIndex === bar.idx) activeDayIndex = null;
+                    }}
+                    onclick={() => (activeDayIndex = bar.idx)}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        activeDayIndex = bar.idx;
+                      }
+                    }}
+                  />
+                {/each}
+
+                <!-- X-Axis Labels -->
+                {#each xTickIndices as tickIdx (tickIdx)}
+                  {@const bar = chartBars[tickIdx]}
+                  {#if bar}
+                    {@const centerX = bar.slotX + bar.slotW / 2}
+                    {@const anchor =
+                      tickIdx === 0 && xTickIndices.length > 1
+                        ? "start"
+                        : tickIdx === chartBars.length - 1 && xTickIndices.length > 1
+                          ? "end"
+                          : "middle"}
+                    <text x={centerX} y={PLOT_BOTTOM + 20} text-anchor={anchor} class="axis-label">
+                      {formatAxisDate(bar.day.date)}
+                    </text>
+                  {/if}
+                {/each}
+              </svg>
+            {/key}
           </div>
           {#if isChartScrollable}
             <p class="scroll-hint">Geser grafik ke samping untuk melihat seluruh rentang hari.</p>
@@ -737,7 +907,7 @@
         <div class="report-grid">
           <!-- Per Metode Pembayaran -->
           <section class="card panel">
-            <h2 class="panel-title">Per Metode Pembayaran</h2>
+            <h2 class="panel-title">Per metode pembayaran</h2>
             {#if rangeReport.byPaymentMethod.length === 0}
               <p class="muted-note">Belum ada data metode pembayaran.</p>
             {:else}
@@ -751,11 +921,14 @@
                     <div class="method-top">
                       <span class="method-name">{paymentMethodLabel(pm.method)}</span>
                       <span class="method-stats tabular">
-                        {pm.count} trx • <strong>{formatRupiah(pm.total)}</strong> ({pct}%)
+                        {pm.count} trx • <span class="method-amount">{formatRupiah(pm.total)}</span> ({pct}%)
                       </span>
                     </div>
                     <div class="bar-track" aria-hidden="true">
-                      <div class="bar-fill" style:width={`${pct}%`}></div>
+                      <div
+                        class={["bar-fill", pct > 0 && "has-value"]}
+                        style:width={`${pct}%`}
+                      ></div>
                     </div>
                   </div>
                 {/each}
@@ -764,49 +937,85 @@
           </section>
 
           <!-- Daftar Per Hari -->
-          <section class="card panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Rincian Per Hari ({formatQty(visibleDailyRows.length, 0)})</h2>
+          <section class="section-block" aria-labelledby="range-daily-heading">
+            <div class="section-heading-row">
+              <h2 id="range-daily-heading" class="section-heading">
+                Rincian per hari ({formatQty(visibleDailyRows.length, 0)})
+              </h2>
               <label class="checkbox-inline">
-                <input type="checkbox" class="checkbox-control" bind:checked={hideEmptyDays} />
+                <input
+                  type="checkbox"
+                  class="checkbox-control"
+                  bind:checked={hideEmptyDays}
+                  onchange={() => (dailyRowsPage = 1)}
+                />
                 <span>Sembunyikan hari kosong</span>
               </label>
             </div>
 
             {#if visibleDailyRows.length === 0}
-              <p class="muted-note">Tidak ada hari dengan transaksi pada rentang ini.</p>
+              <div class="card panel">
+                <p class="muted-note">Tidak ada hari dengan transaksi pada rentang ini.</p>
+              </div>
             {:else}
-              <div class="table-wrap daily-table-wrap" role="region" aria-label="Rincian omzet per hari">
+              <div class="table-wrap" role="region" aria-label="Rincian omzet per hari">
                 <table class="table report-table">
                   <thead>
                     <tr>
                       <th>Tanggal</th>
-                      <th class="num-col">Transaksi</th>
-                      <th class="num-col">Omzet</th>
+                      <th>Transaksi</th>
+                      <th>Omzet</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {#each visibleDailyRows as d (d.date)}
+                    {#each pagedDailyRows as d (d.date)}
                       <tr class={[d.count === 0 && "zero-day"]}>
-                        <td class="tabular nowrap-cell">{formatDateShort(d.date)}</td>
-                        <td class="num-col">{formatQty(d.count, 0)}</td>
-                        <td class="num-col">
-                          <strong class={[d.total === 0 && "muted-zero"]}>
-                            {formatRupiah(d.total)}
-                          </strong>
+                        <td class="col-ident tabular nowrap-cell">{formatDateShort(d.date)}</td>
+                        <td class="tabular">{formatQty(d.count, 0)}</td>
+                        <td class={["tabular", d.total === 0 && "muted-zero"]}>
+                          {formatRupiah(d.total)}
                         </td>
                       </tr>
                     {/each}
                   </tbody>
                 </table>
               </div>
+              {#if dailyRowsTotalPages > 1}
+                {@const dStart = (dailyRowsPage - 1) * DAILY_PAGE_SIZE + 1}
+                {@const dEnd = Math.min(dailyRowsPage * DAILY_PAGE_SIZE, visibleDailyRows.length)}
+                <nav class="table-pager" aria-label="Navigasi rincian per hari">
+                  <span class="pager-count tabular">
+                    Menampilkan {dStart}–{dEnd} dari {visibleDailyRows.length}
+                  </span>
+                  <div class="pager-actions">
+                    <button
+                      type="button"
+                      class="btn btn-secondary tactile-btn"
+                      disabled={dailyRowsPage <= 1}
+                      onclick={() => (dailyRowsPage = Math.max(1, dailyRowsPage - 1))}
+                    >
+                      Sebelumnya
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-secondary tactile-btn"
+                      disabled={dailyRowsPage >= dailyRowsTotalPages}
+                      onclick={() => (dailyRowsPage = Math.min(dailyRowsTotalPages, dailyRowsPage + 1))}
+                    >
+                      Berikutnya
+                    </button>
+                  </div>
+                </nav>
+              {/if}
             {/if}
           </section>
         </div>
 
         <!-- Per Layanan -->
-        <section class="card panel">
-          <h2 class="panel-title">Rincian Per Layanan</h2>
+        <section class="section-block" aria-labelledby="range-service-heading">
+          <div class="section-heading-row">
+            <h2 id="range-service-heading" class="section-heading">Rincian per layanan</h2>
+          </div>
           {#if rangeReport.byService.length === 0}
             <EmptyState
               title="Belum ada penjualan layanan pada rentang tanggal ini"
@@ -818,21 +1027,50 @@
                 <thead>
                   <tr>
                     <th>Layanan</th>
-                    <th class="num-col">Qty Terjual</th>
-                    <th class="num-col">Total Omzet</th>
+                    <th>Qty terjual</th>
+                    <th>Total omzet</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {#each rangeReport.byService as srv (srv.serviceId)}
+                  {#each pagedRangeServices as srv (srv.serviceId)}
                     <tr>
-                      <td class="wrap-word"><strong>{srv.name}</strong></td>
-                      <td class="num-col">{formatQty(srv.qty, 0)}</td>
-                      <td class="num-col"><strong>{formatRupiah(srv.total)}</strong></td>
+                      <td class="col-ident">
+                        <span class="cell-truncate" title={srv.name}>{srv.name}</span>
+                      </td>
+                      <td class="tabular">{formatQty(srv.qty, 0)}</td>
+                      <td class="tabular">{formatRupiah(srv.total)}</td>
                     </tr>
                   {/each}
                 </tbody>
               </table>
             </div>
+            {#if rangeServiceTotalPages > 1}
+              {@const rsStart = (rangeServicePage - 1) * SERVICE_PAGE_SIZE + 1}
+              {@const rsEnd = Math.min(rangeServicePage * SERVICE_PAGE_SIZE, rangeReport.byService.length)}
+              <nav class="table-pager" aria-label="Navigasi rincian layanan rentang">
+                <span class="pager-count tabular">
+                  Menampilkan {rsStart}–{rsEnd} dari {rangeReport.byService.length}
+                </span>
+                <div class="pager-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary tactile-btn"
+                    disabled={rangeServicePage <= 1}
+                    onclick={() => (rangeServicePage = Math.max(1, rangeServicePage - 1))}
+                  >
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary tactile-btn"
+                    disabled={rangeServicePage >= rangeServiceTotalPages}
+                    onclick={() => (rangeServicePage = Math.min(rangeServiceTotalPages, rangeServicePage + 1))}
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              </nav>
+            {/if}
           {/if}
         </section>
       {/if}
@@ -841,44 +1079,253 @@
 </div>
 
 <style>
+  .laporan-page {
+    --laporan-hairline: 0.5px;
+    --laporan-line: var(--border);
+    --laporan-well: var(--bg-app);
+    --laporan-well-focus: var(--bg-hover);
+    --laporan-focus-ring: var(--focus-ring, var(--text-muted));
+    --laporan-control-h: 36px;
+    --laporan-row-h: 38px;
+    --laporan-text-field: var(--text-sm);
+    --laporan-btn-page-bg: var(--bg-surface);
+    --laporan-btn-page-hover: var(--bg-subtle);
+    --laporan-btn-card-bg: var(--bg-surface);
+    --laporan-btn-card-hover: var(--bg-subtle);
+    --laporan-shadow-button:
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --laporan-shadow-toggle: var(--laporan-shadow-button);
+    --laporan-shadow-card:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 7%, transparent),
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 3px 4px -2px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --laporan-shadow-table:
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent);
+    --laporan-shadow-badge:
+      0 1px 2px 0 color-mix(in srgb, currentColor 16%, transparent),
+      0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+
+    max-width: 1200px;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-5) var(--space-8);
+  }
+
+  :global(:root[data-theme="gelap"]) .laporan-page,
+  :global(:root[data-theme="malam"]) .laporan-page {
+    --laporan-well: var(--bg-subtle);
+    --laporan-well-focus: var(--bg-hover);
+    --laporan-btn-page-bg: var(--bg-subtle);
+    --laporan-btn-page-hover: var(--bg-hover);
+    --laporan-btn-card-bg: var(--bg-hover);
+    --laporan-btn-card-hover: var(--bg-active);
+    --laporan-shadow-button:
+      0 0 0 0.5px var(--border-strong),
+      var(--shadow-sm);
+    --laporan-shadow-toggle: var(--laporan-shadow-button);
+    --laporan-shadow-card:
+      0 0 0 0.5px var(--border-strong),
+      var(--shadow-sm),
+      0 3px 4px -2px color-mix(in srgb, var(--bg-app) 85%, transparent);
+    --laporan-shadow-table: var(--shadow-sm);
+    --laporan-shadow-badge:
+      0 0 0 0.5px color-mix(in srgb, currentColor 34%, var(--bg-app)),
+      var(--shadow-sm);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .laporan-page {
+      --laporan-well: var(--bg-subtle);
+      --laporan-well-focus: var(--bg-hover);
+      --laporan-btn-page-bg: var(--bg-subtle);
+      --laporan-btn-page-hover: var(--bg-hover);
+      --laporan-btn-card-bg: var(--bg-hover);
+      --laporan-btn-card-hover: var(--bg-active);
+      --laporan-shadow-button:
+        0 0 0 0.5px var(--border-strong),
+        var(--shadow-sm);
+      --laporan-shadow-toggle: var(--laporan-shadow-button);
+      --laporan-shadow-card:
+        0 0 0 0.5px var(--border-strong),
+        var(--shadow-sm),
+        0 3px 4px -2px color-mix(in srgb, var(--bg-app) 85%, transparent);
+      --laporan-shadow-table: var(--shadow-sm);
+      --laporan-shadow-badge:
+        0 0 0 0.5px color-mix(in srgb, currentColor 34%, var(--bg-app)),
+        var(--shadow-sm);
+    }
+  }
+
+  @media screen and (max-width: 47.99rem) {
+    .laporan-page {
+      --laporan-control-h: 44px;
+      --laporan-row-h: 44px;
+      padding: var(--space-5);
+      gap: var(--space-4);
+    }
+  }
+
+  @media (pointer: coarse), screen and (max-width: 47.99rem) {
+    .laporan-page {
+      --laporan-text-field: 16px;
+    }
+  }
+
+  @keyframes laporan-enter {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .laporan-page {
+      animation: laporan-enter 240ms var(--ease-out);
+    }
+  }
+
+  .laporan-page .page-title {
+    font-size: var(--text-xl);
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+  }
+
+  .laporan-page .page-subtitle {
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-top: 4px;
+  }
+
   .header-right {
     display: flex;
     align-items: center;
     gap: var(--space-2);
   }
 
-  .mode-switch {
+  .segmented-track {
     display: inline-flex;
-    padding: 3px;
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    gap: 2px;
+    align-items: center;
+    height: var(--laporan-control-h);
+    padding: 4px;
+    gap: 4px;
+    border-radius: var(--radius-full);
+    background: var(--laporan-well);
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .mode-btn {
-    border: 1px solid transparent;
+  .segmented-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .segmented-option {
+    height: calc(var(--laporan-control-h) - 8px);
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    padding: 6px 12px;
-    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
     white-space: nowrap;
+    flex-shrink: 0;
+    transition:
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
   }
 
-  .mode-btn.active {
-    background: var(--bg-surface);
+  @media (hover: hover) and (pointer: fine) {
+    .segmented-option:hover:not(.active) {
+      color: var(--text-primary);
+    }
+  }
+
+  .segmented-option.active {
+    background: var(--laporan-btn-card-bg);
     color: var(--text-primary);
-    border-color: var(--border);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--laporan-shadow-toggle);
+  }
+
+  .segmented-option:active {
+    transform: scale(0.97);
+  }
+
+  .segmented-option:focus-visible {
+    outline: 2px solid var(--laporan-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .tactile-btn,
+  .tactile-btn-card {
+    min-height: var(--laporan-control-h);
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    box-shadow: var(--laporan-shadow-button);
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .tactile-btn {
+    background: var(--laporan-btn-page-bg);
+    color: var(--text-primary);
+  }
+
+  .tactile-btn-card {
+    background: var(--laporan-btn-card-bg);
+    color: var(--text-primary);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tactile-btn:hover:not(:disabled) {
+      background: var(--laporan-btn-page-hover);
+    }
+
+    .tactile-btn-card:hover:not(:disabled) {
+      background: var(--laporan-btn-card-hover);
+    }
+  }
+
+  .tactile-btn:active:not(:disabled),
+  .tactile-btn-card:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .tactile-btn:focus-visible,
+  .tactile-btn-card:focus-visible {
+    outline: 2px solid var(--laporan-focus-ring);
+    outline-offset: 2px;
   }
 
   .tab-panel {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-6);
     min-width: 0;
+  }
+
+  .laporan-page .card {
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: var(--laporan-shadow-card);
   }
 
   .controls-bar {
@@ -892,7 +1339,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
 
   .range-controls {
@@ -901,12 +1348,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-  }
-
-  .preset-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
 
   .custom-range-form {
@@ -920,9 +1361,46 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
     max-width: 100%;
+  }
+
+  .inline-date-field .field-label {
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .well-input {
+    min-height: var(--laporan-control-h);
+    height: var(--laporan-control-h);
+    padding: 0 var(--space-3);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--laporan-well);
+    color: var(--text-primary);
+    font-size: var(--laporan-text-field);
+    line-height: 20px;
+    font-weight: 500;
+    transition:
+      background-color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out);
+  }
+
+  .well-input:focus {
+    background: var(--laporan-well-focus);
+    outline: none;
+    box-shadow: 0 0 0 2px var(--laporan-focus-ring);
+  }
+
+  .well-input[aria-invalid="true"] {
+    box-shadow: 0 0 0 1px var(--danger);
+  }
+
+  .well-input[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 2px var(--laporan-focus-ring);
   }
 
   .date-input {
@@ -935,7 +1413,8 @@
     align-items: center;
     gap: 6px;
     font-size: var(--text-xs);
-    font-weight: 600;
+    line-height: 16px;
+    font-weight: 500;
     color: var(--danger);
   }
 
@@ -953,11 +1432,17 @@
     text-align: center;
     color: var(--text-muted);
     font-size: var(--text-sm);
+    line-height: 20px;
   }
 
   .date-banner {
     font-size: var(--text-sm);
+    line-height: 20px;
     color: var(--text-secondary);
+  }
+
+  .date-emphasis {
+    color: var(--text-primary);
   }
 
   .kpi-grid {
@@ -967,63 +1452,146 @@
   }
 
   .kpi-card {
-    padding: var(--space-4);
+    padding: var(--space-4) var(--space-5);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 2px;
     min-width: 0;
   }
 
-  .kpi-warn {
-    border-color: var(--warning-border);
-    background: var(--warning-soft);
+  .kpi-value {
+    font-size: var(--text-2xl);
+    line-height: 32px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  .kpi-value-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kpi-warn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--warning);
+    flex-shrink: 0;
   }
 
   .kpi-label {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--text-muted);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--text-secondary);
   }
 
-  .kpi-value {
-    font-size: clamp(1.05rem, 1.45vw, 1.25rem);
-    font-weight: 800;
-    color: var(--text-primary);
-    line-height: 1.2;
+  .skeleton-bar {
+    display: inline-block;
+    border-radius: var(--radius-sm);
+    background: var(--laporan-well);
+  }
+
+  .skeleton-bar.w-figure {
+    width: 112px;
+    height: 24px;
+    margin: 4px 0;
+  }
+
+  .skeleton-bar.w-label {
+    width: 88px;
+    height: 14px;
+    margin: 3px 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton-bar {
+      animation: laporan-pulse 1.2s ease-in-out infinite alternate;
+    }
+  }
+
+  @keyframes laporan-pulse {
+    from { opacity: 0.55; }
+    to { opacity: 1; }
   }
 
   .report-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-4);
+    align-items: start;
   }
 
   .panel {
-    padding: var(--space-4);
+    padding: var(--space-5);
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-4);
     min-width: 0;
   }
 
   .panel-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
 
   .panel-title {
     font-size: var(--text-base);
-    font-weight: 700;
+    line-height: 24px;
+    font-weight: 600;
+    color: var(--text-primary);
   }
 
   .panel-sub {
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    line-height: 20px;
     color: var(--text-secondary);
     margin-top: 2px;
-    min-height: 18px;
+    min-height: 20px;
+  }
+
+  .section-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .section-heading-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+
+  .section-heading {
+    font-size: var(--text-base);
+    line-height: 24px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .tactile-badge {
+    height: 20px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-full);
+    font-size: var(--text-xs);
+    line-height: 20px;
+    font-weight: 500;
+    box-shadow: var(--laporan-shadow-badge);
+  }
+
+  .badge-neutral-surface {
+    background: var(--laporan-btn-card-bg);
+    color: var(--text-secondary);
+    box-shadow: var(--laporan-shadow-button);
   }
 
   .chart-wrap {
@@ -1045,18 +1613,18 @@
 
   .scroll-hint {
     font-size: var(--text-xs);
+    line-height: 16px;
     color: var(--text-muted);
   }
 
   .grid-line {
     stroke: var(--border);
-    stroke-width: 1;
-    stroke-dasharray: 3 3;
+    stroke-width: 0.5;
   }
 
   .grid-line.axis-base {
     stroke: var(--border-strong);
-    stroke-dasharray: none;
+    stroke-width: 0.5;
   }
 
   .axis-label {
@@ -1065,14 +1633,30 @@
     font-variant-numeric: tabular-nums;
   }
 
+  @keyframes chart-bar-fade {
+    from { opacity: 0; }
+    to { opacity: 0.88; }
+  }
+
   .chart-bar {
-    fill: var(--accent);
-    opacity: 0.85;
+    fill: var(--accent-solid);
+    opacity: 0.88;
+    transition: opacity 150ms var(--ease-out), fill 150ms var(--ease-out);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chart-bar {
+      animation: chart-bar-fade 80ms var(--ease-out);
+    }
+  }
+
+  .bar-chart.has-active .chart-bar:not(.active) {
+    opacity: 0.35;
   }
 
   .chart-bar.active {
     opacity: 1;
-    fill: var(--accent-hover);
+    fill: var(--accent-solid-hover);
   }
 
   .hit-target {
@@ -1081,15 +1665,83 @@
 
   .hit-target:focus-visible {
     outline: none;
-    stroke: var(--accent);
-    stroke-width: 2;
+    stroke: var(--laporan-focus-ring);
+    stroke-width: 1.5;
     fill: var(--accent-soft);
   }
 
-  .daily-table-wrap {
-    max-height: 300px;
-    overflow: auto;
-    overscroll-behavior: contain;
+  .laporan-page .table-wrap {
+    border: var(--laporan-hairline) solid var(--laporan-line);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: var(--laporan-shadow-table);
+  }
+
+  .report-table th {
+    height: var(--laporan-row-h);
+    padding: 9px 14px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    text-align: left;
+    border-bottom: var(--laporan-hairline) solid var(--laporan-line);
+  }
+
+  .report-table td {
+    height: var(--laporan-row-h);
+    padding: 9px 14px;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: var(--laporan-hairline) solid var(--laporan-line);
+  }
+
+  .report-table td.col-ident {
+    color: var(--text-primary);
+  }
+
+  .report-table th + th,
+  .report-table td + td {
+    border-left: var(--laporan-hairline) solid var(--laporan-line);
+  }
+
+  .report-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .cell-truncate {
+    display: inline-block;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+
+  .table-pager {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .pager-count {
+    font-size: var(--text-xs);
+    line-height: 16px;
+    color: var(--text-secondary);
+  }
+
+  .pager-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   .checkbox-inline {
@@ -1097,7 +1749,9 @@
     align-items: center;
     gap: 8px;
     min-height: 28px;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-secondary);
     cursor: pointer;
     user-select: none;
@@ -1115,7 +1769,6 @@
   }
 
   .muted-zero {
-    font-weight: 500;
     color: var(--text-muted);
   }
 
@@ -1128,7 +1781,7 @@
   .method-row {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
 
   .method-top {
@@ -1138,29 +1791,39 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     font-size: var(--text-sm);
+    line-height: 20px;
   }
 
   .method-name {
-    font-weight: 600;
+    font-weight: 500;
+    color: var(--text-primary);
   }
 
   .method-stats {
     color: var(--text-secondary);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    line-height: 20px;
+  }
+
+  .method-amount {
+    color: var(--text-primary);
   }
 
   .bar-track {
-    height: 8px;
+    height: 10px;
     border-radius: var(--radius-full);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
+    background: var(--laporan-well);
     overflow: hidden;
   }
 
   .bar-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--accent-solid);
     border-radius: var(--radius-full);
+  }
+
+  .bar-fill.has-value {
+    min-width: 2%;
   }
 
   .low-list {
@@ -1169,7 +1832,6 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
   }
 
   .low-item {
@@ -1177,8 +1839,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
+    padding: 9px 0;
+    border-bottom: var(--laporan-hairline) solid var(--laporan-line);
   }
 
   .low-item:last-child {
@@ -1187,17 +1849,21 @@
 
   .low-name {
     font-size: var(--text-sm);
-    font-weight: 600;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--text-primary);
     min-width: 0;
   }
 
   .ok-note {
     font-size: var(--text-sm);
+    line-height: 20px;
     color: var(--success);
   }
 
   .muted-note {
     font-size: var(--text-sm);
+    line-height: 20px;
     color: var(--text-muted);
   }
 
@@ -1210,23 +1876,46 @@
     }
   }
 
-  @media (max-width: 520px) {
+  @media (max-width: 600px) {
+    .header-right,
+    .header-right .segmented-track {
+      width: 100%;
+    }
+
+    .header-right .segmented-option {
+      flex: 1;
+      text-align: center;
+    }
+
+    .panel-head .tactile-btn-card {
+      width: 100%;
+    }
+
     .kpi-grid {
       grid-template-columns: 1fr;
     }
 
     .panel {
-      padding: var(--space-3);
+      padding: var(--space-4);
     }
 
-    .report-table th {
-      white-space: normal;
-      padding: 8px;
-    }
-
+    .report-table th,
     .report-table td {
-      padding: 8px;
-      font-size: var(--text-xs);
+      padding: 8px 10px;
+    }
+
+    .cell-truncate {
+      max-width: 16ch;
+    }
+
+    .table-pager {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .pager-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
     }
   }
 </style>

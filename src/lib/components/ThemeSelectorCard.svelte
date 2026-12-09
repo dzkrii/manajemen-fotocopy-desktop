@@ -26,7 +26,7 @@
   }
 </script>
 
-<section class="card section-card" aria-labelledby="appearance-title">
+<section class="card section-card theme-selector-card" aria-labelledby="appearance-title">
   <div class="section-head">
     <div class="head-text">
       <h2 id="appearance-title" class="section-title">Tampilan</h2>
@@ -34,7 +34,7 @@
         Pilih tema tampilan aplikasi. Perubahan langsung aktif tanpa memuat ulang.
       </p>
     </div>
-    <span class="badge badge-accent">
+    <span class="badge tactile-badge badge-accent">
       {themeStore.activeDefinition.name}
       {#if themeStore.preference === "sistem"}
         (Sistem)
@@ -91,16 +91,14 @@
         <div class="option-head">
           <span class="option-title-row">
             <Icon name="monitor" size={14} />
-            <span class="option-name">Ikuti Sistem</span>
+            <span class="option-name">Ikuti sistem</span>
           </span>
-          {#if themeStore.preference === "sistem"}
-            <span class="selected-mark" aria-hidden="true">
-              <Icon name="check" size={13} />
-            </span>
-          {/if}
+          <span class={["radio-mark", themeStore.preference === "sistem" && "checked"]} aria-hidden="true">
+            <span class="radio-dot"></span>
+          </span>
         </div>
         <p class="option-desc">
-          Otomatis menyesuaikan mode perangkat (saat ini: <strong>{systemTargetName}</strong>).
+          Otomatis menyesuaikan mode perangkat (saat ini: <span class="target-name">{systemTargetName}</span>).
         </p>
       </div>
     </label>
@@ -108,7 +106,7 @@
     <!-- Tema Terang -->
     <div class="theme-group" role="group" aria-labelledby="theme-group-light">
       <div id="theme-group-light" class="group-label">
-        <Icon name="sun" size={13} />
+        <Icon name="sun" size={14} />
         <span>Terang</span>
       </div>
       <div class="theme-grid">
@@ -156,11 +154,9 @@
             <div class="option-meta">
               <div class="option-head">
                 <span class="option-name">{theme.name}</span>
-                {#if selected}
-                  <span class="selected-mark" aria-hidden="true">
-                    <Icon name="check" size={13} />
-                  </span>
-                {/if}
+                <span class={["radio-mark", selected && "checked"]} aria-hidden="true">
+                  <span class="radio-dot"></span>
+                </span>
               </div>
               <p class="option-desc">{theme.description}</p>
             </div>
@@ -172,7 +168,7 @@
     <!-- Tema Gelap -->
     <div class="theme-group" role="group" aria-labelledby="theme-group-dark">
       <div id="theme-group-dark" class="group-label">
-        <Icon name="moon" size={13} />
+        <Icon name="moon" size={14} />
         <span>Gelap</span>
       </div>
       <div class="theme-grid">
@@ -220,11 +216,9 @@
             <div class="option-meta">
               <div class="option-head">
                 <span class="option-name">{theme.name}</span>
-                {#if selected}
-                  <span class="selected-mark" aria-hidden="true">
-                    <Icon name="check" size={13} />
-                  </span>
-                {/if}
+                <span class={["radio-mark", selected && "checked"]} aria-hidden="true">
+                  <span class="radio-dot"></span>
+                </span>
               </div>
               <p class="option-desc">{theme.description}</p>
             </div>
@@ -236,12 +230,58 @@
 </section>
 
 <style>
-  .section-card {
+  .theme-selector-card {
+    --theme-card-hairline: 0.5px;
+    --theme-card-focus-ring: var(--focus-ring, var(--text-muted));
+    --theme-card-tile-bg: var(--bg-subtle);
+    --theme-card-tile-hover: var(--bg-hover);
+    --theme-card-tile-selected: var(--bg-active);
+    --theme-card-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 7%, transparent),
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 3px 4px -2px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --theme-card-shadow-badge:
+      0 1px 2px 0 color-mix(in srgb, currentColor 16%, transparent),
+      0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+
     padding: var(--space-5);
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: var(--theme-card-shadow);
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
+  }
+
+  :global(:root[data-theme="gelap"]) .theme-selector-card,
+  :global(:root[data-theme="malam"]) .theme-selector-card {
+    --theme-card-tile-bg: var(--bg-subtle);
+    --theme-card-tile-hover: var(--bg-hover);
+    --theme-card-tile-selected: var(--bg-hover);
+    --theme-card-shadow:
+      0 0 0 0.5px var(--border-strong),
+      var(--shadow-sm),
+      0 3px 4px -2px color-mix(in srgb, var(--bg-app) 85%, transparent);
+    --theme-card-shadow-badge:
+      0 0 0 0.5px color-mix(in srgb, currentColor 34%, var(--bg-app)),
+      var(--shadow-sm);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .theme-selector-card {
+      --theme-card-tile-bg: var(--bg-subtle);
+      --theme-card-tile-hover: var(--bg-hover);
+      --theme-card-tile-selected: var(--bg-hover);
+      --theme-card-shadow:
+        0 0 0 0.5px var(--border-strong),
+        var(--shadow-sm),
+        0 3px 4px -2px color-mix(in srgb, var(--bg-app) 85%, transparent);
+      --theme-card-shadow-badge:
+        0 0 0 0.5px color-mix(in srgb, currentColor 34%, var(--bg-app)),
+        var(--shadow-sm);
+    }
   }
 
   .section-head {
@@ -259,15 +299,28 @@
 
   .section-title {
     font-size: var(--text-base);
-    font-weight: 700;
+    line-height: 24px;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
   .section-desc {
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-secondary);
-    margin-top: 3px;
-    line-height: 1.45;
+    margin-top: 2px;
+  }
+
+  .tactile-badge {
+    height: 20px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-full);
+    font-size: var(--text-xs);
+    line-height: 20px;
+    font-weight: 500;
+    box-shadow: var(--theme-card-shadow-badge);
   }
 
   .theme-radiogroup {
@@ -286,10 +339,10 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--text-xs);
-    font-weight: 700;
-    color: var(--text-secondary);
-    letter-spacing: 0.02em;
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--text-muted);
   }
 
   .theme-grid {
@@ -303,60 +356,50 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding: var(--space-2);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--bg-subtle);
+    padding: 10px;
+    border-radius: var(--radius-sm);
+    border: var(--theme-card-hairline) solid transparent;
+    background: var(--theme-card-tile-bg);
     cursor: pointer;
     min-width: 0;
     transition:
-      border-color 140ms var(--ease-out),
-      background-color 140ms var(--ease-out);
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
   }
 
   .theme-option-system {
     flex-direction: row;
     align-items: center;
     gap: var(--space-3);
-    padding: 10px;
+    padding: 10px 12px;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .theme-option {
-      transition:
-        border-color 140ms var(--ease-out),
-        background-color 140ms var(--ease-out),
-        transform 120ms var(--ease-out);
-    }
-
-    .theme-option:active {
-      transform: scale(0.98);
-    }
+  .theme-option:active {
+    transform: scale(0.99);
   }
 
   @media (hover: hover) and (pointer: fine) {
     .theme-option:hover:not(.selected) {
-      border-color: var(--border-strong);
-      background: var(--bg-hover);
+      background: var(--theme-card-tile-hover);
     }
   }
 
   .theme-option.selected {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    box-shadow: 0 0 0 1px var(--accent);
+    background: var(--theme-card-tile-selected);
+    border-color: var(--border-strong);
   }
 
   .theme-option:has(.theme-radio:focus-visible) {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--theme-card-focus-ring);
     outline-offset: 2px;
   }
 
   .theme-swatch {
     display: flex;
     height: 62px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--sw-border);
+    border-radius: 4px;
+    border: var(--theme-card-hairline) solid var(--sw-border);
     background: var(--sw-app);
     overflow: hidden;
   }
@@ -364,7 +407,7 @@
   .sw-sidebar {
     width: 28%;
     background: var(--sw-surface);
-    border-right: 1px solid var(--sw-border);
+    border-right: var(--theme-card-hairline) solid var(--sw-border);
     padding: 6px 5px;
     display: flex;
     flex-direction: column;
@@ -404,8 +447,8 @@
 
   .sw-card {
     background: var(--sw-surface);
-    border: 1px solid var(--sw-border);
-    border-radius: 4px;
+    border: var(--theme-card-hairline) solid var(--sw-border);
+    border-radius: 3px;
     padding: 5px 6px;
     display: flex;
     flex-direction: column;
@@ -458,8 +501,8 @@
     flex-shrink: 0;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    border: var(--theme-card-hairline) solid var(--border-strong);
     overflow: hidden;
   }
 
@@ -474,7 +517,7 @@
   .mini-card {
     width: 100%;
     background: var(--sw-surface);
-    border: 1px solid var(--sw-border);
+    border: var(--theme-card-hairline) solid var(--sw-border);
     border-radius: 3px;
     padding: 4px;
     display: flex;
@@ -514,31 +557,59 @@
 
   .option-name {
     font-size: var(--text-sm);
-    font-weight: 700;
+    font-weight: 500;
     color: var(--text-primary);
-    line-height: 1.3;
+    line-height: 20px;
   }
 
-  .selected-mark {
+  .radio-mark {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 18px;
     height: 18px;
-    border-radius: 999px;
-    background: var(--accent-solid);
-    color: var(--accent-contrast);
+    border-radius: var(--radius-full);
+    border: 1.5px solid var(--border-strong);
+    background: var(--bg-surface);
     flex-shrink: 0;
+    transition:
+      border-color 150ms var(--ease-out),
+      background-color 150ms var(--ease-out);
+  }
+
+  .radio-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--text-primary);
+    opacity: 0;
+    transform: scale(0.85);
+    transition:
+      opacity 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .radio-mark.checked {
+    border-color: var(--text-primary);
+  }
+
+  .radio-mark.checked .radio-dot {
+    opacity: 1;
+    transform: scale(1);
   }
 
   .option-desc {
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    line-height: 1.4;
+    line-height: 16px;
+  }
+
+  .target-name {
+    color: var(--text-primary);
   }
 
   @media (max-width: 520px) {
-    .section-card {
+    .theme-selector-card {
       padding: var(--space-4);
     }
 
