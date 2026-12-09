@@ -43,12 +43,27 @@
   let deleteTarget = $state<CloudBackup | null>(null);
   let deleting = $state(false);
 
+  const CLOUD_PAGE_SIZE = 6;
+  let cloudPage = $state(1);
   let liveMessage = $state("");
 
   const cloudDbBusy = $derived(backingUpNow || restoring);
   const anyCloudActionBusy = $derived(
     externalBusy || signingOut || togglingAutoBackup || backingUpNow || restoring || deleting,
   );
+
+  const cloudTotalPages = $derived(
+    Math.max(1, Math.ceil(cloudBackups.length / CLOUD_PAGE_SIZE)),
+  );
+  const pagedCloudBackups = $derived.by(() => {
+    const safePage = Math.min(cloudPage, cloudTotalPages);
+    const start = (safePage - 1) * CLOUD_PAGE_SIZE;
+    return cloudBackups.slice(start, start + CLOUD_PAGE_SIZE);
+  });
+  const cloudStart = $derived(
+    cloudBackups.length === 0 ? 0 : (cloudPage - 1) * CLOUD_PAGE_SIZE + 1,
+  );
+  const cloudEnd = $derived(Math.min(cloudPage * CLOUD_PAGE_SIZE, cloudBackups.length));
 
   $effect(() => {
     onbusychange?.(cloudDbBusy);
@@ -81,6 +96,7 @@
   async function loadCloudBackups() {
     if (!status?.configured || !status?.signedIn) {
       cloudBackups = [];
+      cloudPage = 1;
       listError = null;
       return;
     }
@@ -88,6 +104,7 @@
     listError = null;
     try {
       cloudBackups = await api.cloudBackupList();
+      cloudPage = 1;
     } catch (err) {
       listError = extractErrorMessage(err);
     } finally {
@@ -155,11 +172,12 @@
   async function handleSignOut() {
     if (anyCloudActionBusy) return;
     signingOut = true;
-    announce("Keluar dari akun Google Drive...");
+    announce("Keluar dari akun Google Drive…");
     try {
       const next = await api.googleSignOut();
       status = next;
       cloudBackups = [];
+      cloudPage = 1;
       listError = null;
       signInError = null;
       announce("Berhasil keluar dari akun Google Drive.");
@@ -178,8 +196,8 @@
     togglingAutoBackup = true;
     announce(
       nextEnabled
-        ? "Mengaktifkan cadangan otomatis harian..."
-        : "Menonaktifkan cadangan otomatis harian...",
+        ? "Mengaktifkan cadangan otomatis harian…"
+        : "Menonaktifkan cadangan otomatis harian…",
     );
     try {
       const updated = await api.googleSetAutoBackup(nextEnabled);
@@ -204,7 +222,7 @@
   async function handleBackupNow() {
     if (anyCloudActionBusy) return;
     backingUpNow = true;
-    announce("Sedang mencadangkan data ke Google Drive...");
+    announce("Sedang mencadangkan data ke Google Drive…");
     try {
       const created = await api.cloudBackupNow();
       const [nextStatus] = await Promise.all([api.googleStatus(), loadCloudBackups()]);
@@ -227,7 +245,7 @@
     if (!restoreTarget || restoring) return;
     const target = restoreTarget;
     restoring = true;
-    announce(`Memulihkan data dari Google Drive (${target.name})...`);
+    announce(`Memulihkan data dari Google Drive (${target.name})…`);
     try {
       const info = await api.cloudBackupRestore(target.id);
       restoreTarget = null;
@@ -252,7 +270,7 @@
     if (!deleteTarget || deleting) return;
     const target = deleteTarget;
     deleting = true;
-    announce(`Menghapus cadangan ${target.name} dari Google Drive...`);
+    announce(`Menghapus cadangan ${target.name} dari Google Drive…`);
     try {
       await api.cloudBackupDelete(target.id);
       deleteTarget = null;
@@ -274,7 +292,7 @@
   });
 </script>
 
-<section class="card section-card" aria-labelledby="google-drive-title">
+<section class="card section-card gdrive-card" aria-labelledby="google-drive-title">
   <div class="sr-only" aria-live="polite" aria-atomic="true">
     {liveMessage}
   </div>
@@ -284,9 +302,9 @@
       <div class="title-row">
         <h2 id="google-drive-title" class="section-title">Cadangan Google Drive</h2>
         {#if status && !status.configured}
-          <span class="badge badge-neutral">Belum aktif</span>
+          <span class="badge tactile-badge badge-neutral-surface">Belum aktif</span>
         {:else if status?.configured && status.signedIn}
-          <span class="badge badge-neutral tabular">{cloudBackups.length}</span>
+          <span class="badge tactile-badge badge-neutral-surface tabular">{cloudBackups.length}</span>
         {/if}
       </div>
       <p class="section-desc">
@@ -302,12 +320,12 @@
     {#if status?.configured && status.signedIn}
       <button
         type="button"
-        class="btn btn-primary btn-sm"
+        class="btn btn-secondary tactile-btn-card"
         onclick={handleBackupNow}
         disabled={anyCloudActionBusy || loadingList}
       >
-        <Icon name="cloud" size={14} />
-        {backingUpNow ? "Mencadangkan…" : "Cadangkan Sekarang"}
+        <Icon name="cloud" size={16} />
+        {backingUpNow ? "Mencadangkan…" : "Cadangkan sekarang"}
       </button>
     {/if}
   </div>
@@ -325,7 +343,7 @@
           menyimpan dan memulihkan cadangan lokal di atas.
         </p>
       </div>
-      <button type="button" class="btn btn-secondary" disabled>
+      <button type="button" class="btn btn-secondary tactile-btn-well" disabled>
         Masuk dengan Google
       </button>
     </div>
@@ -344,7 +362,7 @@
           </div>
           <button
             type="button"
-            class="btn btn-secondary btn-sm"
+            class="btn btn-secondary tactile-btn-card"
             onclick={handleDismissSignInWait}
           >
             Batal
@@ -354,7 +372,7 @@
         <div class="signin-actions">
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn btn-secondary tactile-btn-card"
             onclick={handleSignIn}
             disabled={externalBusy}
           >
@@ -380,11 +398,11 @@
         </div>
         <button
           type="button"
-          class="btn btn-secondary btn-sm"
+          class="btn btn-secondary tactile-btn-well"
           onclick={handleSignOut}
           disabled={anyCloudActionBusy}
         >
-          <Icon name="logout" size={14} />
+          <Icon name="logout" size={16} />
           {signingOut ? "Keluar…" : "Keluar"}
         </button>
       </div>
@@ -413,7 +431,7 @@
         {#if status.lastCloudBackupAt}
           <span>
             Cadangan terakhir:
-            <strong>{formatRelativeTime(status.lastCloudBackupAt)}</strong>
+            <span class="meta-emphasis">{formatRelativeTime(status.lastCloudBackupAt)}</span>
             ({formatDateTime(status.lastCloudBackupAt)})
           </span>
         {:else}
@@ -424,7 +442,6 @@
 
     {#if status.lastCloudError}
       <div class="soft-warning" role="status">
-        <Icon name="alert" size={16} />
         <div class="soft-warning-content">
           <div class="soft-warning-title">Cadangan otomatis terakhir terkendala</div>
           <div class="soft-warning-msg wrap-anywhere">{status.lastCloudError}</div>
@@ -440,58 +457,86 @@
     {:else if cloudBackups.length === 0}
       <EmptyState
         title="Belum ada cadangan di Google Drive"
-        description="Pilih 'Cadangkan Sekarang' untuk menyimpan salinan database toko pertama ke Google Drive Anda."
+        description="Pilih &quot;Cadangkan sekarang&quot; untuk menyimpan salinan database toko pertama ke Google Drive Anda."
       >
         {#snippet action()}
           <button
             type="button"
-            class="btn btn-primary btn-sm"
+            class="btn btn-secondary tactile-btn-card"
             onclick={handleBackupNow}
             disabled={anyCloudActionBusy}
           >
-            <Icon name="cloud" size={14} />
-            {backingUpNow ? "Mencadangkan…" : "Cadangkan Sekarang"}
+            <Icon name="cloud" size={16} />
+            {backingUpNow ? "Mencadangkan…" : "Cadangkan sekarang"}
           </button>
         {/snippet}
       </EmptyState>
     {:else}
-      <div class="cloud-list-wrap" role="region" aria-label="Daftar cadangan Google Drive">
-        <ul class="cloud-list">
-          {#each cloudBackups as backup (backup.id)}
-            <li class="cloud-item">
-              <div class="cloud-item-info">
-                <div class="mono cloud-item-name wrap-anywhere">
-                  {backup.name}
+      <div class="cloud-list-section">
+        <div class="cloud-list-wrap" role="region" aria-label="Daftar cadangan Google Drive">
+          <ul class="cloud-list">
+            {#each pagedCloudBackups as backup (backup.id)}
+              <li class="cloud-item">
+                <div class="cloud-item-info">
+                  <div class="cloud-item-name cell-truncate" title={backup.name}>
+                    {backup.name}
+                  </div>
+                  <div class="cloud-item-meta tabular">
+                    <span>{formatDateTime(backup.createdAt)}</span>
+                    <span aria-hidden="true">•</span>
+                    <span>{formatBytes(backup.sizeBytes)}</span>
+                  </div>
                 </div>
-                <div class="cloud-item-meta tabular">
-                  <span>{formatDateTime(backup.createdAt)}</span>
-                  <span aria-hidden="true">•</span>
-                  <span>{formatBytes(backup.sizeBytes)}</span>
+                <div class="cloud-item-actions">
+                  <button
+                    type="button"
+                    class="row-pill-btn"
+                    aria-label={`Pulihkan cadangan ${backup.name}`}
+                    onclick={() => (restoreTarget = backup)}
+                    disabled={anyCloudActionBusy}
+                  >
+                    Pulihkan
+                  </button>
+                  <button
+                    type="button"
+                    class="row-pill-btn is-danger"
+                    aria-label={`Hapus cadangan ${backup.name}`}
+                    onclick={() => (deleteTarget = backup)}
+                    disabled={anyCloudActionBusy}
+                  >
+                    Hapus
+                  </button>
                 </div>
-              </div>
-              <div class="cloud-item-actions">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  aria-label={`Pulihkan cadangan ${backup.name}`}
-                  onclick={() => (restoreTarget = backup)}
-                  disabled={anyCloudActionBusy}
-                >
-                  Pulihkan
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-danger-outline btn-sm"
-                  aria-label={`Hapus cadangan ${backup.name}`}
-                  onclick={() => (deleteTarget = backup)}
-                  disabled={anyCloudActionBusy}
-                >
-                  Hapus
-                </button>
-              </div>
-            </li>
-          {/each}
-        </ul>
+              </li>
+            {/each}
+          </ul>
+        </div>
+
+        {#if cloudTotalPages > 1}
+          <nav class="cloud-pager" aria-label="Navigasi halaman cadangan Google Drive">
+            <span class="pager-count tabular">
+              Menampilkan {cloudStart}–{cloudEnd} dari {cloudBackups.length}
+            </span>
+            <div class="pager-actions">
+              <button
+                type="button"
+                class="btn btn-secondary tactile-btn-card"
+                disabled={cloudPage <= 1}
+                onclick={() => (cloudPage = Math.max(1, cloudPage - 1))}
+              >
+                Sebelumnya
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary tactile-btn-card"
+                disabled={cloudPage >= cloudTotalPages}
+                onclick={() => (cloudPage = Math.min(cloudTotalPages, cloudPage + 1))}
+              >
+                Berikutnya
+              </button>
+            </div>
+          </nav>
+        {/if}
       </div>
     {/if}
   {/if}
@@ -499,11 +544,11 @@
 
 <ConfirmDialog
   open={restoreTarget !== null}
-  title="Pulihkan Data dari Google Drive?"
+  title="Pulihkan data dari Google Drive?"
   message={restoreTarget
     ? `Seluruh data saat ini akan diganti dengan cadangan "${restoreTarget.name}" (${formatDateTime(restoreTarget.createdAt)}). Cadangan pengaman lokal dari data saat ini akan dibuat otomatis sebelum data ditimpa.`
     : ""}
-  confirmLabel="Pulihkan Data"
+  confirmLabel="Pulihkan data"
   danger={true}
   busy={restoring}
   onconfirm={handleConfirmRestore}
@@ -514,11 +559,11 @@
 
 <ConfirmDialog
   open={deleteTarget !== null}
-  title="Hapus Cadangan di Google Drive?"
+  title="Hapus cadangan di Google Drive?"
   message={deleteTarget
     ? `Cadangan "${deleteTarget.name}" (${formatDateTime(deleteTarget.createdAt)}) akan dihapus permanen dari Google Drive. Data lokal di komputer ini tidak berubah.`
     : ""}
-  confirmLabel="Hapus Cadangan"
+  confirmLabel="Hapus cadangan"
   danger={true}
   busy={deleting}
   onconfirm={handleConfirmDelete}
@@ -528,12 +573,78 @@
 />
 
 <style>
-  .section-card {
+  .gdrive-card {
+    --gdrive-hairline: 0.5px;
+    --gdrive-line: var(--border);
+    --gdrive-well: var(--bg-subtle);
+    --gdrive-focus-ring: var(--focus-ring, var(--text-muted));
+    --gdrive-control-h: 36px;
+    --gdrive-btn-card-bg: var(--bg-surface);
+    --gdrive-btn-card-hover: var(--bg-subtle);
+    --gdrive-btn-well-bg: var(--bg-surface);
+    --gdrive-btn-well-hover: var(--bg-hover);
+    --gdrive-switch-off: var(--border-strong);
+    --gdrive-shadow-button:
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --gdrive-shadow-toggle: var(--gdrive-shadow-button);
+    --gdrive-shadow-card:
+      0 0 0 1px color-mix(in srgb, var(--text-primary) 7%, transparent),
+      0 1px 2px 0 color-mix(in srgb, var(--text-primary) 12%, transparent),
+      0 3px 4px -2px color-mix(in srgb, var(--text-primary) 8%, transparent);
+
     padding: var(--space-5);
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: var(--gdrive-shadow-card);
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
+  }
+
+  :global(:root[data-theme="gelap"]) .gdrive-card,
+  :global(:root[data-theme="malam"]) .gdrive-card {
+    --gdrive-well: var(--bg-subtle);
+    --gdrive-btn-card-bg: var(--bg-hover);
+    --gdrive-btn-card-hover: var(--bg-active);
+    --gdrive-btn-well-bg: var(--bg-hover);
+    --gdrive-btn-well-hover: var(--bg-active);
+    --gdrive-switch-off: color-mix(in srgb, var(--bg-subtle) 50%, var(--border));
+    --gdrive-shadow-button:
+      0 0 0 0.5px var(--border-strong),
+      var(--shadow-sm);
+    --gdrive-shadow-toggle: var(--gdrive-shadow-button);
+    --gdrive-shadow-card:
+      0 0 0 0.5px var(--border-strong),
+      var(--shadow-sm),
+      0 3px 4px -2px color-mix(in srgb, var(--bg-app) 85%, transparent);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme])) .gdrive-card {
+      --gdrive-well: var(--bg-subtle);
+      --gdrive-btn-card-bg: var(--bg-hover);
+      --gdrive-btn-card-hover: var(--bg-active);
+      --gdrive-btn-well-bg: var(--bg-hover);
+      --gdrive-btn-well-hover: var(--bg-active);
+      --gdrive-switch-off: color-mix(in srgb, var(--bg-subtle) 50%, var(--border));
+      --gdrive-shadow-button:
+        0 0 0 0.5px var(--border-strong),
+        var(--shadow-sm);
+      --gdrive-shadow-toggle: var(--gdrive-shadow-button);
+      --gdrive-shadow-card:
+        0 0 0 0.5px var(--border-strong),
+        var(--shadow-sm),
+        0 3px 4px -2px color-mix(in srgb, var(--bg-app) 85%, transparent);
+    }
+  }
+
+  @media screen and (max-width: 47.99rem) {
+    .gdrive-card {
+      --gdrive-control-h: 44px;
+    }
   }
 
   .section-head {
@@ -558,15 +669,79 @@
 
   .section-title {
     font-size: var(--text-base);
-    font-weight: 700;
+    line-height: 24px;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
   .section-desc {
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-secondary);
-    margin-top: 3px;
-    line-height: 1.45;
+    margin-top: 2px;
+  }
+
+  .tactile-badge {
+    height: 20px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-full);
+    font-size: var(--text-xs);
+    line-height: 20px;
+    font-weight: 500;
+  }
+
+  .badge-neutral-surface {
+    background: var(--gdrive-btn-card-bg);
+    color: var(--text-secondary);
+    box-shadow: var(--gdrive-shadow-button);
+  }
+
+  .tactile-btn-card,
+  .tactile-btn-well {
+    min-height: var(--gdrive-control-h);
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    box-shadow: var(--gdrive-shadow-button);
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .tactile-btn-card {
+    background: var(--gdrive-btn-card-bg);
+  }
+
+  .tactile-btn-well {
+    background: var(--gdrive-btn-well-bg);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tactile-btn-card:hover:not(:disabled) {
+      background: var(--gdrive-btn-card-hover);
+    }
+
+    .tactile-btn-well:hover:not(:disabled) {
+      background: var(--gdrive-btn-well-hover);
+    }
+  }
+
+  .tactile-btn-card:active:not(:disabled),
+  .tactile-btn-well:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .tactile-btn-card:focus-visible,
+  .tactile-btn-well:focus-visible {
+    outline: 2px solid var(--gdrive-focus-ring);
+    outline-offset: 2px;
   }
 
   .state-box {
@@ -574,6 +749,7 @@
     text-align: center;
     color: var(--text-muted);
     font-size: var(--text-sm);
+    line-height: 20px;
   }
 
   .info-panel {
@@ -582,9 +758,8 @@
     align-items: flex-start;
     gap: var(--space-3);
     padding: var(--space-4);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--gdrive-well);
   }
 
   .info-panel-text {
@@ -596,14 +771,15 @@
 
   .info-panel-title {
     font-size: var(--text-sm);
-    font-weight: 600;
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-primary);
   }
 
   .info-panel-desc {
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    line-height: 1.5;
+    line-height: 18px;
   }
 
   .signed-out-box {
@@ -625,9 +801,9 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
     background: var(--accent-soft);
-    border: 1px solid var(--accent-border);
+    border: var(--gdrive-hairline) solid var(--accent-border);
   }
 
   .waiting-left {
@@ -647,14 +823,15 @@
 
   .waiting-title {
     font-size: var(--text-sm);
-    font-weight: 600;
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-primary);
   }
 
   .waiting-desc {
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    line-height: 1.45;
+    line-height: 18px;
   }
 
   .spinner {
@@ -662,7 +839,7 @@
     height: 16px;
     margin-top: 2px;
     border-radius: 9999px;
-    border: 2px solid var(--accent-border);
+    border: 1.5px solid var(--accent-border);
     border-top-color: var(--accent);
     flex-shrink: 0;
     animation: spin 700ms linear infinite;
@@ -686,10 +863,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
+    padding: var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--gdrive-well);
   }
 
   .account-row {
@@ -710,15 +886,15 @@
 
   .account-label {
     font-size: var(--text-xs);
-    font-weight: 600;
+    line-height: 16px;
+    font-weight: 500;
     color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
 
   .account-email {
     font-size: var(--text-sm);
-    font-weight: 600;
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-primary);
   }
 
@@ -728,7 +904,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
+    border-top: var(--gdrive-hairline) solid var(--gdrive-line);
   }
 
   .switch-text {
@@ -741,28 +917,29 @@
 
   .switch-label {
     font-size: var(--text-sm);
-    font-weight: 600;
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-primary);
   }
 
   .switch-desc {
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    line-height: 1.4;
+    line-height: 18px;
   }
 
   .toggle-switch {
     position: relative;
-    width: 42px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    width: 52px;
+    height: 26px;
+    padding: 3px;
+    border: none;
     border-radius: var(--radius-full);
-    background: var(--text-muted);
+    background: var(--gdrive-switch-off);
     flex-shrink: 0;
-    transition:
-      background-color 150ms var(--ease-out),
-      border-color 150ms var(--ease-out);
+    transition: background-color 150ms var(--ease-out);
   }
 
   .toggle-switch::after {
@@ -775,68 +952,78 @@
     height: 44px;
   }
 
-  :global(:root[data-theme="gelap"]) .toggle-switch:not(.checked),
-  :global(:root[data-theme="malam"]) .toggle-switch:not(.checked) {
-    background: var(--bg-app);
-    border-color: var(--text-muted);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme])) .toggle-switch:not(.checked) {
-      background: var(--bg-app);
-      border-color: var(--text-muted);
-    }
-  }
-
   .toggle-switch.checked {
-    background: var(--accent-solid);
-    border-color: var(--accent-solid);
+    background: var(--success);
   }
 
   .toggle-switch:disabled {
-    opacity: 0.5;
+    opacity: 0.6;
     cursor: not-allowed;
   }
 
+  .toggle-switch:focus-visible {
+    outline: 2px solid var(--gdrive-focus-ring);
+    outline-offset: 2px;
+  }
+
   .toggle-thumb {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 18px;
-    height: 18px;
+    width: 20px;
+    height: 20px;
     border-radius: 9999px;
     background: var(--switch-thumb);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--gdrive-shadow-toggle);
+    transform: translateX(0);
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .toggle-thumb {
-      transition: transform 150ms var(--ease-out);
+      transition: transform 280ms var(--ease-out);
     }
   }
 
   .toggle-switch.checked .toggle-thumb {
-    transform: translateX(18px);
+    transform: translateX(26px);
+  }
+
+  @media (pointer: coarse), screen and (max-width: 47.99rem) {
+    .toggle-switch {
+      width: 51px;
+      height: 31px;
+      padding: 4px;
+    }
+
+    .toggle-thumb {
+      width: 23px;
+      height: 23px;
+    }
+
+    .toggle-switch.checked .toggle-thumb {
+      transform: translateX(20px);
+    }
   }
 
   .last-cloud-meta {
     font-size: var(--text-xs);
+    line-height: 16px;
     color: var(--text-secondary);
     padding-top: var(--space-2);
-    border-top: 1px solid var(--border);
+    border-top: var(--gdrive-hairline) solid var(--gdrive-line);
+  }
+
+  .meta-emphasis {
+    color: var(--text-primary);
   }
 
   .soft-warning {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-sm);
     background: var(--warning-soft);
-    border: 1px solid var(--warning-border);
+    border: var(--gdrive-hairline) solid var(--warning-border);
     color: var(--warning);
     font-size: var(--text-xs);
-    line-height: 1.45;
+    line-height: 18px;
   }
 
   .soft-warning-content {
@@ -848,22 +1035,24 @@
   }
 
   .soft-warning-title {
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .soft-warning-msg {
     color: var(--text-primary);
   }
 
+  .cloud-list-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
   .cloud-list-wrap {
-    max-height: 440px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border: var(--gdrive-hairline) solid var(--gdrive-line);
+    border-radius: var(--radius-md);
     background: var(--bg-surface);
-    scrollbar-width: thin;
-    scrollbar-color: var(--border-strong) transparent;
+    overflow: hidden;
   }
 
   .cloud-list {
@@ -874,12 +1063,12 @@
 
   .cloud-item {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    border-bottom: var(--gdrive-hairline) solid var(--gdrive-line);
   }
 
   .cloud-item:last-child {
@@ -891,13 +1080,23 @@
     flex: 1 1 200px;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
   }
 
   .cloud-item-name {
-    font-size: var(--text-xs);
-    font-weight: 600;
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
     color: var(--text-primary);
+  }
+
+  .cell-truncate {
+    display: inline-block;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
 
   .cloud-item-meta {
@@ -906,6 +1105,7 @@
     flex-wrap: wrap;
     gap: 6px;
     font-size: var(--text-xs);
+    line-height: 16px;
     color: var(--text-secondary);
   }
 
@@ -916,14 +1116,97 @@
     flex-shrink: 0;
   }
 
-  @media (max-width: 520px) {
-    .section-card {
+  .row-pill-btn {
+    height: 28px;
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--gdrive-btn-card-bg);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    box-shadow: var(--gdrive-shadow-button);
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+
+  .row-pill-btn.is-danger {
+    color: var(--danger);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-pill-btn:hover:not(:disabled) {
+      background: var(--gdrive-btn-card-hover);
+    }
+
+    .row-pill-btn.is-danger:hover:not(:disabled) {
+      background: var(--danger-soft);
+    }
+  }
+
+  .row-pill-btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .row-pill-btn:focus-visible {
+    outline: 2px solid var(--gdrive-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .row-pill-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .cloud-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .pager-count {
+    font-size: var(--text-xs);
+    line-height: 16px;
+    color: var(--text-secondary);
+  }
+
+  .pager-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  @media (max-width: 600px) {
+    .gdrive-card {
       padding: var(--space-4);
     }
 
     .signin-actions :global(.btn),
     .info-panel :global(.btn) {
       width: 100%;
+    }
+
+    .cell-truncate {
+      max-width: 22ch;
+    }
+
+    .row-pill-btn {
+      height: 36px;
+    }
+
+    .cloud-pager {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .pager-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
     }
   }
 </style>
