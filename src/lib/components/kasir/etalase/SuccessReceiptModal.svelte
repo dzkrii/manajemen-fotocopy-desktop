@@ -131,10 +131,10 @@
     width: calc(100% - 32px);
     max-width: 420px;
     max-height: calc(100vh - 104px);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-md);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--tactile-overlay);
+    box-shadow: var(--shadow-modal);
     display: flex;
     flex-direction: column;
     overflow-y: auto;

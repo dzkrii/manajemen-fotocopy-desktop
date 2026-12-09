@@ -424,7 +424,6 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-muted);
-    box-shadow: var(--shadow-sm);
   }
 
   .search-box:focus-within {
@@ -440,7 +439,7 @@
     background: transparent;
     color: var(--text-primary);
     font-size: var(--text-sm);
-    outline: none;
+    outline-offset: 2px;
   }
 
   .search-input::placeholder {
@@ -512,9 +511,10 @@
     gap: 6px;
     min-height: 28px;
     padding: 3px 10px;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-full);
-    background: var(--bg-surface);
+    background: var(--tactile-raised);
+    box-shadow: var(--shadow-button);
     color: var(--text-secondary);
     font-size: 12px;
     font-weight: 600;
@@ -532,8 +532,7 @@
 
   .cat-tab.active {
     background: var(--accent-soft);
-    border-color: var(--accent-border);
-    color: var(--accent);
+    color: var(--text-primary);
   }
 
   .tab-dot {
@@ -639,5 +638,10 @@
       height: auto;
       min-height: 460px;
     }
+  }
+  @media (pointer: coarse) {
+    .search-box { min-height: 44px; }
+    .search-input { font-size: 16px; }
+    .cat-tab { min-height: 44px; }
   }
 </style>

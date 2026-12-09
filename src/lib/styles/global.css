@@ -133,8 +133,8 @@ a {
   min-width: 0;
   min-height: 36px;
   padding: 7px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: var(--radius-sm);
   background: var(--tactile-well);
   color: var(--text-primary);
   font-size: var(--text-sm);
@@ -163,7 +163,7 @@ a {
 .input:disabled,
 .select:disabled,
 .textarea:disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
@@ -178,12 +178,12 @@ a {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 7px 13px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
   user-select: none;
@@ -194,11 +194,11 @@ a {
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(var(--press-scale));
 }
 
 .btn:disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
@@ -215,6 +215,7 @@ a {
 }
 
 .btn-primary {
+  box-shadow: var(--shadow-button);
   background: var(--accent-solid);
   color: var(--accent-contrast);
 }
@@ -250,6 +251,7 @@ a {
 }
 
 .btn-danger {
+  box-shadow: var(--shadow-button);
   background: var(--danger-solid);
   color: var(--danger-contrast);
 }
@@ -284,7 +286,8 @@ a {
   line-height: 1.4;
   white-space: nowrap;
   flex-shrink: 0;
-  border: 1px solid transparent;
+  border: 0;
+  box-shadow: var(--shadow-badge);
 }
 
 .badge-neutral {
@@ -319,10 +322,10 @@ a {
 
 /* Cards & Tables */
 .card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  background: var(--tactile-card);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
 }
 
 .table-wrap {

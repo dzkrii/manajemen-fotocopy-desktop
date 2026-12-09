@@ -113,9 +113,10 @@
     flex-direction: column;
     min-width: 0;
     background: var(--bg-surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--tactile-card);
+    box-shadow: var(--shadow-card);
     overflow: hidden;
     transition:
       border-color 140ms ease,
@@ -123,29 +124,8 @@
       background-color 140ms ease;
   }
 
-  .etalase-card.in-cart {
-    border-color: var(--accent-border);
-    background: linear-gradient(
-      to bottom,
-      var(--accent-soft) 0%,
-      var(--bg-surface) 42px
-    );
-  }
-
-  .etalase-card.highlighted {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-sm);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .etalase-card:hover {
-      border-color: var(--border-strong);
-    }
-
-    .etalase-card.in-cart:hover {
-      border-color: var(--accent);
-    }
-  }
+  .etalase-card.in-cart { background: var(--bg-active); }
+  .etalase-card.highlighted { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
   .card-main {
     flex: 1;
@@ -160,15 +140,15 @@
     background: transparent;
     min-width: 0;
     width: 100%;
-    transition: transform 110ms var(--ease-out);
+    transition: transform var(--motion-fast) var(--ease-out);
   }
 
   .card-main:active {
-    transform: scale(0.985);
+    transform: scale(var(--press-scale));
   }
 
   .card-main:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
@@ -219,7 +199,7 @@
     font-weight: 600;
     color: var(--text-primary);
     line-height: 1.38;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .card-price-row {
@@ -262,7 +242,7 @@
     font-size: 11px;
     line-height: 1.35;
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .tier-hint.tier-active {
@@ -284,8 +264,7 @@
     justify-content: space-between;
     gap: 6px;
     padding: 6px 10px;
-    border-top: 1px dashed var(--border);
-    background: var(--bg-subtle);
+    background: transparent;
   }
 
   .tap-hint {
@@ -304,9 +283,10 @@
   .quick-btn {
     min-height: 26px;
     padding: 2px 9px;
-    border: 1px solid var(--border-strong);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--bg-surface);
+    background: var(--tactile-raised);
+    box-shadow: var(--shadow-button);
     color: var(--text-primary);
     font-size: 12px;
     font-weight: 600;
@@ -314,7 +294,7 @@
     transition:
       background-color 120ms ease,
       border-color 120ms ease,
-      transform 110ms var(--ease-out);
+      transform var(--motion-fast) var(--ease-out);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -326,6 +306,7 @@
   }
 
   .quick-btn:active {
-    transform: scale(0.96);
+    transform: scale(var(--press-scale));
   }
+  @media (pointer: coarse) { .quick-btn { min-height: 44px; min-width: 44px; } }
 </style>

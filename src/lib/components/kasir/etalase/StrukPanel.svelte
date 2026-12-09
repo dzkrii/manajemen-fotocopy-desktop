@@ -334,10 +334,10 @@
     height: 100%;
     min-height: 0;
     min-width: 0;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
+    background: var(--tactile-card);
+    border: 0;
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
     overflow: hidden;
   }
 
@@ -614,9 +614,9 @@
     gap: 4px;
     height: 30px;
     padding: 0 8px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--tactile-well);
   }
 
   .pay-input-wrap:focus-within {
@@ -681,9 +681,10 @@
   .cash-chip {
     min-height: 25px;
     padding: 2px 3px;
-    border: 1px solid var(--border-strong);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--bg-surface);
+    background: var(--tactile-raised);
+    box-shadow: var(--shadow-button);
     color: var(--text-primary);
     font-size: 11px;
     font-weight: 600;
@@ -692,7 +693,7 @@
   }
 
   .cash-chip:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale));
   }
 
   .cash-chip:disabled {
@@ -828,5 +829,10 @@
   .checkout-btn.blocked .checkout-kbd {
     background: var(--danger-soft);
     color: var(--danger);
+  }
+  @media (pointer: coarse) {
+    .compact-input, .pay-input-wrap { min-height: 44px; font-size: 16px; }
+    .pay-input { font-size: 16px; }
+    .cash-chip, .pm-btn, .clear-btn, .customer-toggle, .checkout-btn { min-height: 44px; }
   }
 </style>

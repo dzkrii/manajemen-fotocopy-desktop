@@ -431,3 +431,40 @@
   --shadow-overlay: var(--shadow-button), 0 6px 8px -4px rgba(0, 0, 0, 0.5);
   --shadow-badge: 0 0 0 0.5px color-mix(in srgb, currentColor 34%, black), 0 1px 2px rgba(0, 0, 0, 0.5);
 }
+
+/* Tactile palette roles are resolved per theme; surface classes may override them. */
+:root {
+  --tactile-card: var(--bg-surface);
+  --tactile-overlay: var(--bg-surface);
+  --tactile-ink: 17 24 39;
+  --tactile-ring: rgb(var(--tactile-ink) / .08);
+  --shadow-button: 0 0 0 1px var(--tactile-ring), 0 1px 2px 0 rgb(var(--tactile-ink) / .12);
+  --shadow-card: var(--shadow-button), 0 3px 4px -2px rgb(var(--tactile-ink) / .08);
+  --shadow-menu: var(--shadow-button), 0 4px 8px -4px rgb(var(--tactile-ink) / .16);
+  --shadow-modal: var(--shadow-button), 0 6px 8px -4px rgb(var(--tactile-ink) / .14);
+  --shadow-overlay: var(--shadow-modal);
+  --shadow-table: var(--shadow-card);
+  --press-scale: .97;
+  --ring-input-error: 0 0 0 1px var(--danger);
+  --disabled-opacity: .6;
+}
+:root[data-theme="terang"] { --focus-ring: #1d4ed8; }
+:root[data-theme="krem"] {
+  --tactile-ink: 31 26 20;
+  --focus-ring: #0f766e;
+}
+:root[data-theme="gelap"], :root[data-theme="malam"] {
+  --tactile-card: var(--bg-subtle);
+  --tactile-overlay: var(--bg-subtle);
+  --tactile-raised: var(--bg-hover);
+  --tactile-well: var(--bg-app);
+  --shadow-button: 0 0 0 .5px var(--tactile-edge), 0 1px 2px 0 rgb(0 0 0 / .5);
+  --shadow-card: 0 0 0 .5px var(--border-strong), 0 1px 2px 0 rgb(0 0 0 / .5);
+  --shadow-menu: var(--shadow-card), 0 4px 8px -4px rgb(0 0 0 / .5);
+  --shadow-modal: var(--shadow-card), 0 6px 8px -4px rgb(0 0 0 / .5);
+  --shadow-overlay: var(--shadow-modal);
+  --shadow-table: var(--shadow-card);
+  --shadow-badge: 0 0 0 .5px color-mix(in srgb, currentColor 34%, black), 0 1px 2px 0 rgb(0 0 0 / .5);
+}
+:root[data-theme="gelap"] { --tactile-edge: #64748b; --focus-ring: #93c5fd; }
+:root[data-theme="malam"] { --tactile-edge: #718ab2; --focus-ring: #7dd3fc; }
