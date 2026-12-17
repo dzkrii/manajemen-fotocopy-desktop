@@ -14,7 +14,8 @@ use crate::format::format_rupiah_i64;
 use crate::pages::{info_row, page_header};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
-    EmptyState, Modal, Pager, PagerMetrics, primary_button_skin, secondary_button_skin,
+    ConfirmDialog, EmptyState, Modal, Pager, PagerMetrics, primary_button_skin,
+    secondary_button_skin,
 };
 use crate::{AppState, app_ctx};
 
@@ -54,6 +55,8 @@ pub struct LayananState {
     pub tiers: Vec<TierForm>,
     pub usage: Vec<UsageForm>,
     pub usage_select_open: Option<usize>,
+    pub delete_target: Option<String>,
+    pub action_busy: bool,
 }
 
 impl LayananState {
@@ -232,6 +235,88 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
     }
 }
 
+fn delete(s: &mut AppState) {
+    if s.layanan.action_busy {
+        return;
+    }
+    let Some(id) = s.layanan.delete_target.clone() else {
+        return;
+    };
+    let name = s
+        .layanan
+        .services
+        .iter()
+        .find(|v| v.id == id)
+        .map(|v| v.name.clone())
+        .unwrap_or_default();
+    s.layanan.action_busy = true;
+    if !app_ctx::run_job(
+        s,
+        "layanan.delete",
+        move |b| b.service_delete(id),
+        move |s, tx, result| {
+            s.layanan.action_busy = false;
+            match result {
+                Ok(()) => {
+                    s.layanan.delete_target = None;
+                    s.toasts.success("Layanan dihapus", Some(name), tx);
+                    on_enter(s);
+                }
+                Err(err) => app_ctx::toast_error(s, tx, "Gagal menghapus layanan", &err),
+            }
+            true
+        },
+    ) {
+        s.layanan.action_busy = false;
+    }
+}
+
+fn toggle(s: &mut AppState, id: &str) {
+    if s.layanan.action_busy {
+        return;
+    }
+    let Some(v) = s.layanan.services.iter().find(|v| v.id == id) else {
+        return;
+    };
+    let input = ServiceInput {
+        id: Some(v.id.clone()),
+        name: v.name.clone(),
+        category: v.category.clone(),
+        unit: v.unit.clone(),
+        price: v.price,
+        active: !v.active,
+        tiers: v.tiers.clone(),
+        stock_usage: v.stock_usage.clone(),
+    };
+    s.layanan.action_busy = true;
+    if !app_ctx::run_job(
+        s,
+        "layanan.toggle",
+        move |b| b.service_save(input),
+        |s, tx, result| {
+            s.layanan.action_busy = false;
+            match result {
+                Ok(saved) => {
+                    s.toasts.success(
+                        if saved.active {
+                            "Layanan diaktifkan"
+                        } else {
+                            "Layanan dinonaktifkan"
+                        },
+                        Some(saved.name),
+                        tx,
+                    );
+                    on_enter(s);
+                }
+                Err(err) => app_ctx::toast_error(s, tx, "Gagal mengubah status layanan", &err),
+            }
+            true
+        },
+    ) {
+        s.layanan.action_busy = false;
+    }
+}
+
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
@@ -376,17 +461,38 @@ pub fn view(
         )
         .column(TableColumn::new("tiers", "Tier").width(70.0).sortable())
         .column(TableColumn::new("active", "Status").width(90.0).sortable())
-        .column(TableColumn::new("actions", "Aksi").width(80.0))
+        .column(TableColumn::new("actions", "Aksi").width(245.0))
         .cell(move |s: &AppState, i, column| {
             let visible = s.layanan.visible();
             let item = visible[i];
             if column == "actions" {
                 let id = item.id.clone();
+                let delete_id = id.clone();
+                let toggle_id = id.clone();
+                let is_active = item.active;
                 return Cell::el(
-                    Button::new("Ubah")
-                        .skin(secondary_button_skin(&action_theme, &action_kit))
-                        .on_press(move |s: &mut AppState| open_form(s, Some(id.clone())))
-                        .build(&action_kit),
+                    row()
+                        .gap(4.0)
+                        .child(
+                            Button::new("Ubah")
+                                .skin(secondary_button_skin(&action_theme, &action_kit))
+                                .on_press(move |s: &mut AppState| open_form(s, Some(id.clone())))
+                                .build(&action_kit),
+                        )
+                        .child(
+                            Button::new(if is_active { "Nonaktif" } else { "Aktif" })
+                                .skin(secondary_button_skin(&action_theme, &action_kit))
+                                .on_press(move |s: &mut AppState| toggle(s, &toggle_id))
+                                .build(&action_kit),
+                        )
+                        .child(
+                            Button::new("Hapus")
+                                .skin(secondary_button_skin(&action_theme, &action_kit))
+                                .on_press(move |s: &mut AppState| {
+                                    s.layanan.delete_target = Some(delete_id.clone())
+                                })
+                                .build(&action_kit),
+                        ),
                 );
             }
             Cell::text(match column {
@@ -420,6 +526,16 @@ pub fn view(
                 .on_page(|s: &mut AppState, page, _| s.layanan.page = page)
                 .build(t, k),
         );
+    }
+    if let Some(id) = &state.delete_target {
+        let name = state
+            .services
+            .iter()
+            .find(|v| &v.id == id)
+            .map_or("", |v| v.name.as_str());
+        ConfirmDialog::new("layanan-delete", "Hapus layanan?", format!("Layanan \"{name}\" akan dihapus dari daftar aktif. Transaksi lama tetap aman tersimpan."))
+            .open(true).danger(true).busy(state.action_busy).confirm_label("Hapus")
+            .on_confirm(|s: &mut AppState| delete(s)).on_cancel(|s: &mut AppState| s.layanan.delete_target = None).build(t, k, overlays);
     }
     if state.modal_open {
         let name = Field::new()
