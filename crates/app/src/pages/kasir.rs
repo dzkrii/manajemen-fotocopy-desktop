@@ -1,28 +1,310 @@
-//! Halaman Kasir untuk pencatatan transaksi cepat.
+//! Halaman Kasir desain Etalase: katalog layanan visual di kiri dan struk hidup di kanan.
 
-use rune::{Cx, El, KeyEvent, Tx, col, el, row, text};
-use rune_kit::Kit;
+mod catalog;
+mod struk;
+mod success_modal;
+#[cfg(test)]
+mod tests;
 
-use crate::AppState;
-use crate::format::{
-    PaymentMethod, ServiceCategory, category_label, format_rupiah, format_rupiah_i64,
-    payment_method_label,
-};
-use crate::pages::{body_style, info_row, page_header, placeholder_callout, section_card};
+use std::collections::HashMap;
+
+use fotocopy_core::services::Service;
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row};
+
+use crate::backend::UiError;
+use crate::format::format_rupiah_i64;
+use crate::kasir_logic::{KasirCart, filter_services};
 use crate::theme::ThemeTokens;
+use crate::{AppState, app_ctx};
 
-/// Sub-state khusus halaman Kasir (dikelola di file ini agar `lib.rs` tidak perlu diubah).
-#[derive(Debug, Default)]
-pub struct KasirState {}
+/// Sub-state khusus halaman Kasir.
+pub struct KasirState {
+    pub services: Vec<Service>,
+    pub loading: bool,
+    pub services_loaded: bool,
+    pub load_error: Option<UiError>,
 
-/// Hook kosong untuk pintasan `/` atau `F2` (cari layanan); akan diisi oleh implementasi Kasir.
-pub fn on_shortcut_cari_layanan(_s: &mut AppState, _tx: &mut Tx) -> bool {
-    false
+    pub search_edit: TextEdit,
+    pub selected_category: String,
+    pub highlighted_index: usize,
+
+    pub cart: KasirCart,
+    pub customer_open: bool,
+    pub customer_name_edit: TextEdit,
+    pub note_edit: TextEdit,
+    pub paid_edit: TextEdit,
+    pub paid_focused: bool,
+    pub qty_edits: HashMap<String, TextEdit>,
+    pub qty_focused_id: Option<String>,
+    pub confirm_clear_open: bool,
 }
 
-/// Hook kosong untuk pintasan `Ctrl+Enter` (bayar cepat); akan diisi oleh implementasi Kasir.
-pub fn on_shortcut_bayar_cepat(_s: &mut AppState, _tx: &mut Tx) -> bool {
-    false
+impl Default for KasirState {
+    fn default() -> Self {
+        Self {
+            services: Vec::new(),
+            loading: false,
+            services_loaded: false,
+            load_error: None,
+            search_edit: TextEdit::new(""),
+            selected_category: "semua".to_string(),
+            highlighted_index: 0,
+            cart: KasirCart::new(),
+            customer_open: false,
+            customer_name_edit: TextEdit::new(""),
+            note_edit: TextEdit::new(""),
+            paid_edit: TextEdit::new(""),
+            paid_focused: false,
+            qty_edits: HashMap::new(),
+            qty_focused_id: None,
+            confirm_clear_open: false,
+        }
+    }
+}
+
+pub(super) fn sanitize_digits(raw: &str) -> String {
+    raw.chars().filter(char::is_ascii_digit).collect()
+}
+
+fn format_thousands_digits(digits: &str) -> String {
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let len = trimmed.len();
+    if len <= 3 {
+        return trimmed.to_string();
+    }
+    let mut out = String::with_capacity(len + len / 3);
+    for (idx, ch) in trimmed.chars().enumerate() {
+        if idx > 0 && (len - idx).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+impl KasirState {
+    /// Layanan hasil filter pencarian (termasuk alias `fc`/`bw`) dan kategori aktif.
+    pub fn filtered_services(&self) -> Vec<&Service> {
+        filter_services(&self.services, &self.search_edit.text, &self.selected_category)
+    }
+
+    /// Menjaga `highlighted_index` tetap berada di batas daftar layanan terfilter.
+    pub fn clamp_highlighted_index(&mut self) {
+        let len = self.filtered_services().len();
+        if len == 0 {
+            self.highlighted_index = 0;
+        } else if self.highlighted_index >= len {
+            self.highlighted_index = len - 1;
+        }
+    }
+
+    /// Menyelaraskan tampilan `paid_edit` terhadap `cart.paid_input` dan status fokus.
+    pub fn sync_paid_edit_from_cart(&mut self) {
+        if self.paid_focused {
+            self.paid_edit = TextEdit::new(&self.cart.paid_input);
+        } else if self.cart.paid() > 0 {
+            let formatted = format_thousands_digits(&self.cart.paid().to_string());
+            self.paid_edit = TextEdit::new(&formatted);
+        } else {
+            self.paid_edit = TextEdit::new("");
+        }
+    }
+
+    /// Menyelaraskan `TextEdit` qty baris tertentu dari `cart`.
+    pub fn sync_qty_edit_for(&mut self, service_id: &str) {
+        if let Some(entry) = self.cart.cart.iter().find(|e| e.service.id == service_id) {
+            self.qty_edits
+                .insert(service_id.to_string(), TextEdit::new(entry.qty.to_string()));
+        } else {
+            self.qty_edits.remove(service_id);
+            if self.qty_focused_id.as_deref() == Some(service_id) {
+                self.qty_focused_id = None;
+            }
+        }
+    }
+
+    /// Menyelaraskan seluruh `TextEdit` keranjang dari `KasirCart`.
+    pub fn sync_all_edits_from_cart(&mut self) {
+        self.customer_name_edit = TextEdit::new(&self.cart.customer_name);
+        self.note_edit = TextEdit::new(&self.cart.note);
+        self.sync_paid_edit_from_cart();
+
+        let mut next_qty = HashMap::with_capacity(self.cart.cart.len());
+        for entry in &self.cart.cart {
+            next_qty.insert(
+                entry.service.id.clone(),
+                TextEdit::new(entry.qty.to_string()),
+            );
+        }
+        self.qty_edits = next_qty;
+    }
+
+    /// Menambahkan layanan ke keranjang lewat `KasirCart::add` dan menyelaraskan input.
+    pub fn add_to_cart(&mut self, service: Service, qty: f64) {
+        let id = service.id.clone();
+        self.cart.add(service, qty);
+        self.sync_qty_edit_for(&id);
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Mengubah jumlah item keranjang lewat `KasirCart::update_qty`.
+    pub fn update_qty(&mut self, service_id: &str, qty: f64, sync_qty_text: bool) {
+        self.cart.update_qty(service_id, qty);
+        if sync_qty_text || !self.cart.cart.iter().any(|e| e.service.id == service_id) {
+            self.sync_qty_edit_for(service_id);
+        }
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Menghapus layanan dari keranjang lewat `KasirCart::remove`.
+    pub fn remove_from_cart(&mut self, service_id: &str) {
+        self.cart.remove(service_id);
+        self.sync_qty_edit_for(service_id);
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Mengosongkan keranjang lewat `KasirCart::clear` beserta seluruh state form struk.
+    pub fn clear_cart(&mut self) {
+        self.cart.clear();
+        self.confirm_clear_open = false;
+        self.customer_open = false;
+        self.qty_edits.clear();
+        self.qty_focused_id = None;
+        self.sync_all_edits_from_cart();
+    }
+
+    /// Mengubah metode pembayaran lewat `KasirCart::set_payment_method`.
+    pub fn set_payment_method(&mut self, method: &str) {
+        self.cart.submit_error = None;
+        self.cart.set_payment_method(method);
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Mengisi nominal bayar cepat lewat `KasirCart::set_quick_cash`.
+    pub fn set_quick_cash(&mut self, amount: i64) {
+        self.cart.set_quick_cash(amount);
+        self.sync_paid_edit_from_cart();
+    }
+}
+
+/// Dipanggil saat halaman Kasir dibuka: memuat katalog layanan aktif lewat `app_ctx::run_job`.
+pub fn on_enter(s: &mut AppState) {
+    load_services(s);
+}
+
+/// Memuat daftar layanan aktif dari `Backend::services_list(false)`.
+pub fn load_services(s: &mut AppState) {
+    if s.backend.is_none() {
+        return;
+    }
+    s.kasir.loading = true;
+    s.kasir.load_error = None;
+
+    let started = app_ctx::run_job(
+        s,
+        "kasir.services_list",
+        |b| b.services_list(false),
+        |s, _tx, res| {
+            s.kasir.loading = false;
+            match res {
+                Ok(list) => {
+                    s.kasir.services = list;
+                    s.kasir.services_loaded = true;
+                    s.kasir.clamp_highlighted_index();
+                }
+                Err(err) => {
+                    s.kasir.load_error = Some(err);
+                }
+            }
+            true
+        },
+    );
+    if !started {
+        s.kasir.loading = false;
+    }
+}
+
+/// Memvalidasi dan mengirim transaksi ke `Backend::transaction_create`.
+pub fn submit_checkout(s: &mut AppState, tx: &mut Tx) {
+    if s.kasir.cart.submitting || s.kasir.cart.last_success.is_some() {
+        return;
+    }
+    let Some(input) = s.kasir.cart.create_input() else {
+        if !s.kasir.cart.cart.is_empty()
+            && s.kasir.cart.payment_method() == "tunai"
+            && s.kasir.cart.paid() < s.kasir.cart.total()
+        {
+            tx.focus("kasir-paid-input", true);
+        }
+        return;
+    };
+
+    if s.backend.is_none() {
+        s.kasir.cart.submit_error = Some("Database belum siap. Muat ulang aplikasi.".to_string());
+        return;
+    }
+
+    s.kasir.cart.submitting = true;
+    let started = app_ctx::run_job(
+        s,
+        "kasir.transaction_create",
+        move |b| b.transaction_create(input),
+        |s, tx, res| {
+            s.kasir.cart.submitting = false;
+            match res {
+                Ok(trx) => {
+                    let number = trx.number.clone();
+                    let total = trx.total;
+                    let change = trx.change;
+                    s.kasir.cart.record_success(trx);
+                    s.kasir.confirm_clear_open = false;
+                    s.kasir.customer_open = false;
+                    s.kasir.qty_edits.clear();
+                    s.kasir.qty_focused_id = None;
+                    s.kasir.sync_all_edits_from_cart();
+                    s.toasts.success(
+                        format!("Transaksi {number} berhasil"),
+                        Some(format!(
+                            "Total {} • Kembalian {}",
+                            format_rupiah_i64(total),
+                            format_rupiah_i64(change),
+                        )),
+                        tx,
+                    );
+                }
+                Err(err) => {
+                    s.kasir.cart.submit_error = Some(err.message.clone());
+                    app_ctx::toast_error(s, tx, "Gagal menyimpan transaksi", &err);
+                }
+            }
+            true
+        },
+    );
+    if !started {
+        s.kasir.cart.submitting = false;
+    }
+}
+
+/// Pintasan `/` atau `F2`: memfokuskan dan memilih isi kolom pencarian layanan.
+pub fn on_shortcut_cari_layanan(s: &mut AppState, tx: &mut Tx) -> bool {
+    if s.kasir.cart.last_success.is_some() || s.kasir.confirm_clear_open {
+        return false;
+    }
+    tx.focus("kasir-search", true);
+    tx.select_all_text("kasir-search");
+    true
+}
+
+/// Pintasan `Ctrl+Enter`: memicu pembayaran cepat dari halaman Kasir.
+pub fn on_shortcut_bayar_cepat(s: &mut AppState, tx: &mut Tx) -> bool {
+    if s.kasir.cart.last_success.is_some() || s.kasir.confirm_clear_open {
+        return false;
+    }
+    submit_checkout(s, tx);
+    true
 }
 
 /// Menangani event keyboard yang tidak ditangani kontrol terfokus di halaman Kasir.
@@ -30,134 +312,51 @@ pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
-fn category_pill(cat: ServiceCategory, t: &ThemeTokens) -> El {
-    let accent = match cat {
-        ServiceCategory::Fotocopy => t.categories.fotocopy,
-        ServiceCategory::Print => t.categories.print,
-        ServiceCategory::Scan => t.categories.scan,
-        ServiceCategory::Jilid => t.categories.jilid,
-        ServiceCategory::Laminating => t.categories.laminating,
-        ServiceCategory::Atk | ServiceCategory::Lainnya => t.categories.atk,
-    };
-    el()
-        .px(10.0)
-        .py(5.0)
-        .radius(999.0)
-        .fill(accent.bg)
-        .border(1.0, accent.border)
-        .child(
-            text(category_label(cat))
-                .font(body_style(12.5, 600.0))
-                .color(accent.fg),
-        )
-}
-
-/// Merender halaman Kasir.
+/// Merender halaman Kasir desain Etalase.
 pub fn view(
-    _s: &AppState,
-    _cx: &mut Cx<AppState>,
+    s: &AppState,
+    cx: &mut Cx<AppState>,
     t: &ThemeTokens,
-    k: &Kit,
-    _overlays: &mut Vec<El>,
+    k: &rune_kit::Kit,
+    overlays: &mut Vec<El>,
 ) -> El {
-    let sample_services = [
-        ("Fotocopy Hitam Putih A4", ServiceCategory::Fotocopy, 300),
-        ("Print Warna A4", ServiceCategory::Print, 1500),
-        ("Scan Dokumen PDF", ServiceCategory::Scan, 2000),
-        ("Jilid Lakban + Mika", ServiceCategory::Jilid, 5000),
-        ("Laminating KTP / A4", ServiceCategory::Laminating, 4000),
-    ];
+    let win_w = cx.window_width();
+    let compact_vertical = win_w < 860.0;
+    let struk_width = if win_w >= 1320.0 {
+        368.0
+    } else if win_w >= 1040.0 {
+        336.0
+    } else {
+        312.0
+    };
 
-    col()
-        .key("page-kasir")
-        .w_full()
-        .gap(20.0)
-        .child(page_header(
-            "Kasir",
-            "Catat transaksi fotocopy, print, jilid, dan penjualan ATK dengan cepat.",
-            t,
-        ))
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .children(
-                    [
-                        ServiceCategory::Fotocopy,
-                        ServiceCategory::Print,
-                        ServiceCategory::Scan,
-                        ServiceCategory::Jilid,
-                        ServiceCategory::Laminating,
-                        ServiceCategory::Atk,
-                    ]
-                    .into_iter()
-                    .map(|c| category_pill(c, t)),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(16.0)
-                .child(
-                    section_card(t, k)
-                        .grow(2.0)
-                        .min_w(0.0)
-                        .child(
-                            text("Katalog Layanan (Contoh Tata Letak)")
-                                .font(body_style(16.0, 700.0))
-                                .color(t.text_primary),
-                        )
-                        .children(sample_services.into_iter().map(|(name, cat, price)| {
-                            row()
-                                .w_full()
-                                .justify_between()
-                                .items_center()
-                                .padding(10.0)
-                                .radius(8.0)
-                                .fill(t.bg_subtle)
-                                .border(1.0, t.border)
-                                .child(
-                                    row()
-                                        .gap(10.0)
-                                        .items_center()
-                                        .child(category_pill(cat, t))
-                                        .child(
-                                            text(name)
-                                                .font(body_style(13.5, 600.0))
-                                                .color(t.text_primary),
-                                        ),
-                                )
-                                .child(
-                                    text(format_rupiah_i64(price))
-                                        .font(body_style(13.5, 700.0))
-                                        .color(t.accent),
-                                )
-                        })),
-                )
-                .child(
-                    section_card(t, k)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .child(
-                            text("Keranjang Transaksi")
-                                .font(body_style(16.0, 700.0))
-                                .color(t.text_primary),
-                        )
-                        .child(info_row("Jumlah item", "0 item", t))
-                        .child(info_row(
-                            "Metode bayar",
-                            payment_method_label(PaymentMethod::Tunai),
-                            t,
-                        ))
-                        .child(info_row("Total tagihan", &format_rupiah(Some(0.0)), t))
-                        .child(placeholder_callout(
-                            t,
-                            k,
-                            "Integrasi keranjang, harga bertingkat, dan cetak struk akan dihubungkan ke fotocopy-core.",
-                        )),
-                ),
-        )
+    success_modal::view(s.kasir.cart.last_success.as_ref(), t, k, overlays);
+
+    let catalog_panel = catalog::view(s, t, k, compact_vertical);
+    let struk_panel = struk::view(
+        s,
+        t,
+        k,
+        overlays,
+        (!compact_vertical).then_some(struk_width),
+        compact_vertical,
+    );
+
+    if compact_vertical {
+        col()
+            .key("page-kasir")
+            .w_full()
+            .gap(14.0)
+            .child(catalog_panel)
+            .child(struk_panel)
+    } else {
+        row()
+            .key("page-kasir")
+            .w_full()
+            .h_full()
+            .min_h(460.0)
+            .gap(14.0)
+            .child(catalog_panel)
+            .child(struk_panel)
+    }
 }
-
-/// Dipanggil saat halaman dibuka (muat data awal lewat `app_ctx::run_job`).
-pub fn on_enter(_s: &mut AppState) {}
