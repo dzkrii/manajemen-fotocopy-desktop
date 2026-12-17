@@ -55,6 +55,7 @@ pub struct LayananState {
     pub tiers: Vec<TierForm>,
     pub usage: Vec<UsageForm>,
     pub usage_select_open: Option<usize>,
+    pub form_select_open: Option<String>,
     pub delete_target: Option<String>,
     pub action_busy: bool,
 }
@@ -108,6 +109,7 @@ fn open_form(s: &mut AppState, id: Option<String>) {
             .collect()
     });
     s.layanan.usage_select_open = None;
+    s.layanan.form_select_open = None;
     s.layanan.editing = id;
     s.layanan.form_error = None;
     s.layanan.modal_open = true;
@@ -538,6 +540,7 @@ pub fn view(
             .on_confirm(|s: &mut AppState| delete(s)).on_cancel(|s: &mut AppState| s.layanan.delete_target = None).build(t, k, overlays);
     }
     if state.modal_open {
+        let mut select_overlays = Vec::new();
         let name = Field::new()
             .label("Nama layanan")
             .control(
@@ -549,26 +552,69 @@ pub fn view(
                     .key("layanan-name"),
             )
             .build(k);
+        let category_options = [
+            ("fotocopy", "Fotocopy"),
+            ("print", "Print"),
+            ("scan", "Scan"),
+            ("jilid", "Jilid"),
+            ("laminating", "Laminating"),
+            ("atk", "ATK"),
+            ("lainnya", "Lainnya"),
+        ]
+        .into_iter()
+        .map(|(id, label)| SelectOption::new(id, label));
         let category = Field::new()
             .label("Kategori")
             .control(
-                TextInput::new(&state.form_category)
+                Select::options("layanan-category", category_options)
                     .label("Kategori")
-                    .width(None)
-                    .on_edit(|s: &mut AppState| &mut s.layanan.form_category)
-                    .build(k)
-                    .key("layanan-category"),
+                    .current(Some(&state.form_category.text))
+                    .open(state.form_select_open.as_deref() == Some("category"))
+                    .on_toggle(|s: &mut AppState| {
+                        s.layanan.form_select_open =
+                            if s.layanan.form_select_open.as_deref() == Some("category") {
+                                None
+                            } else {
+                                Some("category".into())
+                            }
+                    })
+                    .on_close(|s: &mut AppState| s.layanan.form_select_open = None)
+                    .on_choose(|s: &mut AppState, id: &str, _| {
+                        s.layanan.form_category = TextEdit::new(id);
+                        s.layanan.form_select_open = None;
+                    })
+                    .build(k, &mut select_overlays),
             )
             .build(k);
+        let unit_options = [
+            ("lembar", "Lembar"),
+            ("pcs", "Pcs"),
+            ("jilid", "Jilid"),
+            ("file", "File"),
+        ]
+        .into_iter()
+        .map(|(id, label)| SelectOption::new(id, label));
         let unit = Field::new()
             .label("Satuan")
             .control(
-                TextInput::new(&state.unit)
+                Select::options("layanan-unit", unit_options)
                     .label("Satuan")
-                    .width(None)
-                    .on_edit(|s: &mut AppState| &mut s.layanan.unit)
-                    .build(k)
-                    .key("layanan-unit"),
+                    .current(Some(&state.unit.text))
+                    .open(state.form_select_open.as_deref() == Some("unit"))
+                    .on_toggle(|s: &mut AppState| {
+                        s.layanan.form_select_open =
+                            if s.layanan.form_select_open.as_deref() == Some("unit") {
+                                None
+                            } else {
+                                Some("unit".into())
+                            }
+                    })
+                    .on_close(|s: &mut AppState| s.layanan.form_select_open = None)
+                    .on_choose(|s: &mut AppState, id: &str, _| {
+                        s.layanan.unit = TextEdit::new(id);
+                        s.layanan.form_select_open = None;
+                    })
+                    .build(k, &mut select_overlays),
             )
             .build(k);
         let price = Field::new()
@@ -599,24 +645,26 @@ pub fn view(
                 .build(k)
                 .key("layanan-active"),
             );
-        body = body.child(text("Tier harga grosir (opsional)")).child(
-            Button::new("Tambah tier")
-                .skin(secondary_button_skin(t, k))
-                .on_press(|s: &mut AppState| {
-                    let last = s
-                        .layanan
-                        .tiers
-                        .last()
-                        .and_then(|v| v.min.text.parse::<f64>().ok())
-                        .unwrap_or(0.0);
-                    s.layanan.tiers.push(TierForm {
-                        min: TextEdit::new(&format!("{}", (last + 50.0).max(10.0))),
-                        price: TextEdit::new(&s.layanan.price.text),
-                    });
-                })
-                .build(k)
-                .key("layanan-tier-add"),
-        );
+        body = body
+            .child(text("Tier harga grosir (opsional)").color(t.text_primary))
+            .child(
+                Button::new("Tambah tier")
+                    .skin(secondary_button_skin(t, k))
+                    .on_press(|s: &mut AppState| {
+                        let last = s
+                            .layanan
+                            .tiers
+                            .last()
+                            .and_then(|v| v.min.text.parse::<f64>().ok())
+                            .unwrap_or(0.0);
+                        s.layanan.tiers.push(TierForm {
+                            min: TextEdit::new(&format!("{}", (last + 50.0).max(10.0))),
+                            price: TextEdit::new(&s.layanan.price.text),
+                        });
+                    })
+                    .build(k)
+                    .key("layanan-tier-add"),
+            );
         for (i, tier) in state.tiers.iter().enumerate() {
             body = body.child(
                 row()
@@ -646,7 +694,7 @@ pub fn view(
             );
         }
         body = body
-            .child(text("Pemakaian stok per satuan (opsional)"))
+            .child(text("Pemakaian stok per satuan (opsional)").color(t.text_primary))
             .child(
                 Button::new("Tambah pemakaian stok")
                     .skin(secondary_button_skin(t, k))
@@ -695,7 +743,7 @@ pub fn view(
                     s.layanan.usage[i].stock_id = value.to_string();
                     s.layanan.usage_select_open = None;
                 })
-                .build(k, overlays);
+                .build(k, &mut select_overlays);
             body = body.child(
                 row()
                     .gap(8.0)
@@ -719,7 +767,7 @@ pub fn view(
             );
         }
         if let Some(err) = &state.form_error {
-            body = body.child(text(err.clone()));
+            body = body.child(text(err.clone()).color(t.text_primary));
         }
         let footer = row()
             .gap(8.0)
@@ -753,6 +801,7 @@ pub fn view(
         .footer(footer)
         .on_close(|s: &mut AppState| s.layanan.modal_open = false)
         .build(k, overlays);
+        overlays.extend(select_overlays);
     }
     col()
         .key("page-layanan")
