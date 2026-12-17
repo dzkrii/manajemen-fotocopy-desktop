@@ -8,3 +8,11 @@ description = "Antarmuka desktop Manajemen Fotocopy berbasis Rune"
 chrono = "0.4"
 rune = { git = "https://github.com/anomalyco/rune", rev = "8389793da430b2373c2d76f155c197057366621a" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "8389793da430b2373c2d76f155c197057366621a", default-features = false }
+fotocopy-core = { path = "../core" }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+dirs = "6"
+open = "5"
+rfd = "0.15"
+
+[dev-dependencies]
+tempfile = "3"

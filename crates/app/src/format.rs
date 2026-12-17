@@ -191,7 +191,10 @@ pub fn format_rupiah_compact(amount: Option<f64>) -> String {
     let sign = if amount < 0.0 { "-" } else { "" };
 
     if abs >= 1_000_000_000_000.0 {
-        return format!("{sign}Rp {} T", format_id_number(abs / 1_000_000_000_000.0, 1));
+        return format!(
+            "{sign}Rp {} T",
+            format_id_number(abs / 1_000_000_000_000.0, 1)
+        );
     }
     if abs >= 1_000_000_000.0 {
         return format!("{sign}Rp {} M", format_id_number(abs / 1_000_000_000.0, 1));
@@ -384,10 +387,22 @@ pub fn format_date_time(input: &str) -> String {
     };
     let (d, hour, minute) = date_parts(&parsed);
     let month = BULAN_PENDEK[d.month0() as usize];
-    format!("{} {} {}, {:02}.{:02}", d.day(), month, d.year(), hour, minute)
+    format!(
+        "{} {} {}, {:02}.{:02}",
+        d.day(),
+        month,
+        d.year(),
+        hour,
+        minute
+    )
 }
 
-fn format_relative_unit(diff: i64, singular_past: &str, singular_future: &str, unit: &str) -> String {
+fn format_relative_unit(
+    diff: i64,
+    singular_past: &str,
+    singular_future: &str,
+    unit: &str,
+) -> String {
     if diff == -1 && !singular_past.is_empty() {
         return singular_past.to_string();
     }
@@ -406,14 +421,18 @@ pub fn format_relative_time(input: &str, now: Option<DateTime<Local>>) -> String
         return "-".to_string();
     };
     let target = match parsed {
-        ParsedInput::DateOnly(d) => match d.and_hms_opt(0, 0, 0).and_then(|ndt| ndt.and_local_timezone(Local).single()) {
+        ParsedInput::DateOnly(d) => match d
+            .and_hms_opt(0, 0, 0)
+            .and_then(|ndt| ndt.and_local_timezone(Local).single())
+        {
             Some(dt) => dt,
             None => return "-".to_string(),
         },
         ParsedInput::LocalDateTime(dt) => dt,
     };
     let ref_now = now.unwrap_or_else(Local::now);
-    let diff_seconds = js_round((target.timestamp_millis() - ref_now.timestamp_millis()) as f64 / 1000.0) as i64;
+    let diff_seconds =
+        js_round((target.timestamp_millis() - ref_now.timestamp_millis()) as f64 / 1000.0) as i64;
     if diff_seconds.abs() < 45 {
         return "baru saja".to_string();
     }
@@ -490,9 +509,7 @@ pub fn resolve_effective_unit_price<'a>(
 
     let mut best_tier: Option<&'a PriceTier> = None;
     for tier in tiers {
-        if tier.min_qty <= qty
-            && best_tier.is_none_or(|current| tier.min_qty > current.min_qty)
-        {
+        if tier.min_qty <= qty && best_tier.is_none_or(|current| tier.min_qty > current.min_qty) {
             best_tier = Some(tier);
         }
     }
@@ -563,7 +580,10 @@ mod tests {
 
     #[test]
     fn format_rupiah_large_and_non_finite() {
-        assert_eq!(format_rupiah(Some(1_000_000_000_000.0)), "Rp 1.000.000.000.000");
+        assert_eq!(
+            format_rupiah(Some(1_000_000_000_000.0)),
+            "Rp 1.000.000.000.000"
+        );
         assert_eq!(
             format_rupiah(Some(9_007_199_254_740_991.0)),
             "Rp 9.007.199.254.740.991"
@@ -704,15 +724,42 @@ mod tests {
         let tier100 = make_tier(100.0, 225.0);
         let tiers = vec![tier200.clone(), tier50.clone(), tier100.clone()];
 
-        assert_eq!(resolve_effective_unit_price(300.0, &[], 100.0), (300.0, None));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 0.0), (300.0, None));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, -5.0), (300.0, None));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 49.0), (300.0, None));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 50.0), (250.0, Some(&tier50)));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 99.0), (250.0, Some(&tier50)));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 100.0), (225.0, Some(&tier100)));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 200.0), (200.0, Some(&tier200)));
-        assert_eq!(resolve_effective_unit_price(300.0, &tiers, 500.0), (200.0, Some(&tier200)));
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &[], 100.0),
+            (300.0, None)
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 0.0),
+            (300.0, None)
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, -5.0),
+            (300.0, None)
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 49.0),
+            (300.0, None)
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 50.0),
+            (250.0, Some(&tier50))
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 99.0),
+            (250.0, Some(&tier50))
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 100.0),
+            (225.0, Some(&tier100))
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 200.0),
+            (200.0, Some(&tier200))
+        );
+        assert_eq!(
+            resolve_effective_unit_price(300.0, &tiers, 500.0),
+            (200.0, Some(&tier200))
+        );
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backend;
 pub mod format;
+pub mod host;
 pub mod icons;
 pub mod pages;
 pub mod theme;
@@ -13,8 +15,7 @@ use crate::pages::{AppState, NavPage, render_active_page};
 use crate::theme::{ThemeId, ThemePreference, ThemeTokens, theme_tokens};
 
 fn kbd_chip(label: &str, t: &ThemeTokens) -> El {
-    el()
-        .px(5.0)
+    el().px(5.0)
         .py(2.0)
         .radius(4.0)
         .fill(t.bg_subtle)
@@ -64,8 +65,7 @@ fn sidebar(s: &AppState, t: &ThemeTokens) -> El {
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
         .child(
-            el()
-                .size(34.0, 34.0)
+            el().size(34.0, 34.0)
                 .radius(8.0)
                 .center()
                 .fill(t.accent_solid)
@@ -116,7 +116,11 @@ fn sidebar(s: &AppState, t: &ThemeTokens) -> El {
                 .gap(4.0)
                 .items_center()
                 .child(kbd_chip("/", t))
-                .child(text("atau").font(TextStyle::new(11.0, 400.0)).color(t.text_muted))
+                .child(
+                    text("atau")
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(t.text_muted),
+                )
                 .child(kbd_chip("F2", t))
                 .child(
                     text("cari layanan")
@@ -203,7 +207,12 @@ pub fn app_spec() -> AppSpec<AppState> {
                 s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
             }),
         ],
-        ..AppSpec::new("Manajemen Fotocopy", (1160.0, 760.0), AppState::default, view)
+        ..AppSpec::new(
+            "Manajemen Fotocopy",
+            (1160.0, 760.0),
+            AppState::default,
+            view,
+        )
     }
 }
 

@@ -238,7 +238,10 @@ pub fn get_theme_definition(id: ThemeId) -> ThemeDefinition {
 }
 
 pub fn get_themes_by_kind(kind: ThemeKind) -> Vec<ThemeDefinition> {
-    all_themes().into_iter().filter(|t| t.kind == kind).collect()
+    all_themes()
+        .into_iter()
+        .filter(|t| t.kind == kind)
+        .collect()
 }
 
 fn light_charts(border: Color) -> ChartPalette {
@@ -658,8 +661,14 @@ mod tests {
     fn resolves_system_and_explicit_preferences() {
         assert_eq!(ThemePreference::Sistem.resolve(false), ThemeId::Terang);
         assert_eq!(ThemePreference::Sistem.resolve(true), ThemeId::Gelap);
-        assert_eq!(ThemePreference::Theme(ThemeId::Krem).resolve(true), ThemeId::Krem);
-        assert_eq!(ThemePreference::Theme(ThemeId::Malam).resolve(false), ThemeId::Malam);
+        assert_eq!(
+            ThemePreference::Theme(ThemeId::Krem).resolve(true),
+            ThemeId::Krem
+        );
+        assert_eq!(
+            ThemePreference::Theme(ThemeId::Malam).resolve(false),
+            ThemeId::Malam
+        );
     }
 
     #[test]
