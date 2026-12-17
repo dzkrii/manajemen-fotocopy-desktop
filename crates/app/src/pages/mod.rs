@@ -70,6 +70,25 @@ impl NavPage {
     }
 }
 
+/// Berpindah ke halaman `page` dan memicu pemuatan data awal halaman terkait bila terhubung ke backend.
+pub fn navigate_to(s: &mut AppState, page: NavPage, tx: &mut Tx) {
+    let changed = s.active_page != page;
+    if changed {
+        s.active_page = page;
+        tx.instant();
+    }
+    on_enter_page(s, page);
+}
+
+/// Memicu pemuatan data awal ketika suatu halaman aktif atau baru dibuka.
+pub fn on_enter_page(s: &mut AppState, page: NavPage) {
+    match page {
+        NavPage::Pengaturan => pengaturan::on_enter(s),
+        NavPage::Kasir | NavPage::Riwayat | NavPage::Layanan | NavPage::Stok | NavPage::Laporan => {
+        }
+    }
+}
+
 /// Merender halaman yang sedang aktif sesuai `s.active_page`.
 pub fn render_active_page(
     s: &AppState,
@@ -103,8 +122,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if is_slash || is_f2 {
         let switched = s.active_page != NavPage::Kasir;
         if switched {
-            s.active_page = NavPage::Kasir;
-            tx.instant();
+            navigate_to(s, NavPage::Kasir, tx);
         }
         return kasir::on_shortcut_cari_layanan(s, tx) || switched;
     }
