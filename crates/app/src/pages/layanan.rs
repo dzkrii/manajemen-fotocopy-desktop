@@ -770,3 +770,159 @@ pub fn view(
                 .build(k),
         )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{app_with_temp_backend, pages::NavPage};
+    use fotocopy_core::stock::StockItemInput;
+    use rune::{Env, Runtime};
+    use std::time::Duration;
+
+    fn wait(rt: &mut Runtime<AppState>, condition: impl Fn(&AppState) -> bool) {
+        for _ in 0..500 {
+            rt.frame(0.016);
+            if condition(&rt.state) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timeout menunggu operasi layanan");
+    }
+    fn click(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("elemen {key} tidak ditemukan"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn headless_layanan_menyimpan_tier_stok_mengubah_dan_menghapus() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Layanan).unwrap();
+        let stock = backend
+            .stock_save(StockItemInput {
+                id: None,
+                name: "Kertas uji".into(),
+                unit: "lembar".into(),
+                qty: 100.0,
+                min_qty: 0.0,
+            })
+            .unwrap();
+        let mut rt = app.headless_runtime_with_on_ready((1400.0, 1200.0), Env::default());
+        rt.frame(0.0);
+        wait(&mut rt, |s| {
+            !s.layanan.loading && !s.layanan.stock.is_empty()
+        });
+        rt.update(|s, tx| {
+            open_form(s, None);
+            save(s, tx);
+        });
+        assert_eq!(
+            rt.state.layanan.form_error.as_deref(),
+            Some("Isi nama layanan terlebih dahulu.")
+        );
+        rt.update(move |s, tx| {
+            s.layanan.name = TextEdit::new("Cetak uji");
+            s.layanan.tiers.push(TierForm {
+                min: TextEdit::new("10"),
+                price: TextEdit::new("700"),
+            });
+            s.layanan.usage.push(UsageForm {
+                stock_id: stock.id,
+                qty: TextEdit::new("0.5"),
+            });
+            save(s, tx);
+        });
+        wait(&mut rt, |s| {
+            !s.layanan.saving
+                && !s.layanan.modal_open
+                && !s.layanan.loading
+                && s.layanan.services.iter().any(|v| v.name == "Cetak uji")
+        });
+        let saved = backend
+            .services_list(true)
+            .unwrap()
+            .into_iter()
+            .find(|v| v.name == "Cetak uji")
+            .unwrap();
+        assert_eq!(saved.tiers[0].price, 700);
+        assert_eq!(saved.stock_usage[0].qty_per_unit, 0.5);
+        let id = saved.id.clone();
+        let edited_id = id.clone();
+        rt.update(move |s, tx| {
+            open_form(s, Some(edited_id));
+            s.layanan.name = TextEdit::new("Cetak baru");
+            save(s, tx);
+        });
+        wait(&mut rt, |s| {
+            !s.layanan.saving
+                && !s.layanan.loading
+                && s.layanan.services.iter().any(|v| v.name == "Cetak baru")
+        });
+        rt.update(move |s, _| s.layanan.delete_target = Some(id));
+        rt.frame(0.016);
+        click(&mut rt, "layanan-delete-confirm");
+        wait(&mut rt, |s| {
+            !s.layanan.action_busy && s.layanan.delete_target.is_none() && !s.layanan.loading
+        });
+        assert!(
+            !backend
+                .services_list(true)
+                .unwrap()
+                .iter()
+                .any(|v| v.name == "Cetak baru")
+        );
+    }
+
+    #[test]
+    fn headless_filter_paginasi_dan_galat() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Layanan).unwrap();
+        for i in 0..25 {
+            backend
+                .service_save(ServiceInput {
+                    id: None,
+                    name: format!("Layanan uji {i:02}"),
+                    category: "uji".into(),
+                    unit: "lembar".into(),
+                    price: i,
+                    active: i % 2 == 0,
+                    tiers: vec![],
+                    stock_usage: vec![],
+                })
+                .unwrap();
+        }
+        let mut rt = app.headless_runtime_with_on_ready((1400.0, 1200.0), Env::default());
+        rt.frame(0.0);
+        wait(&mut rt, |s| {
+            !s.layanan.loading && s.layanan.services.len() >= 25
+        });
+        rt.update(|s, _| {
+            s.layanan.category = "uji".into();
+            s.layanan.page = 2;
+        });
+        assert_eq!(rt.state.layanan.filtered().len(), 25);
+        assert_eq!(rt.state.layanan.visible().len(), 5);
+        rt.update(|s, _| {
+            s.layanan.active_only = true;
+            s.layanan.search = TextEdit::new("uji 02");
+        });
+        assert_eq!(rt.state.layanan.filtered().len(), 1);
+        rt.update(|s, _| {
+            s.layanan.search = TextEdit::new("tidak ada");
+        });
+        rt.frame(0.016);
+        assert!(rt.find("layanan-empty").is_some());
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("fotocopy.db")).unwrap();
+            conn.execute("ALTER TABLE services RENAME TO services_bak", [])
+                .unwrap();
+        }
+        rt.update(|s, _| on_enter(s));
+        wait(&mut rt, |s| !s.layanan.loading && s.layanan.error.is_some());
+        assert!(rt.find("layanan-error").is_some());
+    }
+}
