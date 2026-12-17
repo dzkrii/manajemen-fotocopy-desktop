@@ -71,3 +71,6 @@ pub fn view(
                 )),
         )
 }
+
+/// Dipanggil saat halaman dibuka (muat data awal lewat `app_ctx::run_job`).
+pub fn on_enter(_s: &mut AppState) {}

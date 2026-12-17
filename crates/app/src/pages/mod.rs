@@ -83,9 +83,12 @@ pub fn navigate_to(s: &mut AppState, page: NavPage, tx: &mut Tx) {
 /// Memicu pemuatan data awal ketika suatu halaman aktif atau baru dibuka.
 pub fn on_enter_page(s: &mut AppState, page: NavPage) {
     match page {
+        NavPage::Kasir => kasir::on_enter(s),
+        NavPage::Riwayat => riwayat::on_enter(s),
+        NavPage::Layanan => layanan::on_enter(s),
+        NavPage::Stok => stok::on_enter(s),
+        NavPage::Laporan => laporan::on_enter(s),
         NavPage::Pengaturan => pengaturan::on_enter(s),
-        NavPage::Kasir | NavPage::Riwayat | NavPage::Layanan | NavPage::Stok | NavPage::Laporan => {
-        }
     }
 }
 
