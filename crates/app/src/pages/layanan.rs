@@ -88,14 +88,14 @@ fn open_form(s: &mut AppState, id: Option<String>) {
     s.layanan.name = TextEdit::new(existing.map_or("", |v| &v.name));
     s.layanan.form_category = TextEdit::new(existing.map_or("fotocopy", |v| &v.category));
     s.layanan.unit = TextEdit::new(existing.map_or("lembar", |v| &v.unit));
-    s.layanan.price = TextEdit::new(&existing.map_or(500, |v| v.price).to_string());
+    s.layanan.price = TextEdit::new(existing.map_or(500, |v| v.price).to_string());
     s.layanan.active = existing.is_none_or(|v| v.active);
     s.layanan.tiers = existing.map_or_else(Vec::new, |v| {
         v.tiers
             .iter()
             .map(|tier| TierForm {
-                min: TextEdit::new(&tier.min_qty.to_string()),
-                price: TextEdit::new(&tier.price.to_string()),
+                min: TextEdit::new(tier.min_qty.to_string()),
+                price: TextEdit::new(tier.price.to_string()),
             })
             .collect()
     });
@@ -104,7 +104,7 @@ fn open_form(s: &mut AppState, id: Option<String>) {
             .iter()
             .map(|u| UsageForm {
                 stock_id: u.stock_item_id.clone(),
-                qty: TextEdit::new(&u.qty_per_unit.to_string()),
+                qty: TextEdit::new(u.qty_per_unit.to_string()),
             })
             .collect()
     });
@@ -435,7 +435,7 @@ pub fn view(
         );
     } else {
         let action_kit = k.clone();
-        let action_theme = t.clone();
+        let action_theme = *t;
         let table = Table::new(
             |s: &AppState| &s.layanan.table,
             |s: &mut AppState| &mut s.layanan.table,
@@ -658,7 +658,7 @@ pub fn view(
                             .and_then(|v| v.min.text.parse::<f64>().ok())
                             .unwrap_or(0.0);
                         s.layanan.tiers.push(TierForm {
-                            min: TextEdit::new(&format!("{}", (last + 50.0).max(10.0))),
+                            min: TextEdit::new(format!("{}", (last + 50.0).max(10.0))),
                             price: TextEdit::new(&s.layanan.price.text),
                         });
                     })
