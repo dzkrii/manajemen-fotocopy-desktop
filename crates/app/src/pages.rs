@@ -160,7 +160,11 @@ fn radio_mark(selected: bool, t: &ThemeTokens) -> El {
         .size(16.0, 16.0)
         .radius(8.0)
         .center()
-        .fill(if selected { t.accent_soft } else { t.bg_surface })
+        .fill(if selected {
+            t.accent_soft
+        } else {
+            t.bg_surface
+        })
         .border(1.5, if selected { t.accent } else { t.border_strong });
 
     if selected {
@@ -276,7 +280,10 @@ fn theme_option_card(def: ThemeDefinition, selected: bool, t: &ThemeTokens) -> E
         .fill(if selected { t.bg_active } else { t.bg_subtle })
         .hover_fill(if selected { t.bg_active } else { t.bg_hover })
         .press_fill(t.bg_active)
-        .border(if selected { 1.5 } else { 1.0 }, if selected { t.accent } else { t.border })
+        .border(
+            if selected { 1.5 } else { 1.0 },
+            if selected { t.accent } else { t.border },
+        )
         .on_press(move |s: &mut AppState, tx: &mut Tx| {
             select_theme(s, ThemePreference::Theme(id), tx);
         })
@@ -341,8 +348,16 @@ pub fn theme_selector_card(s: &AppState, cx_dark: bool, t: &ThemeTokens, k: &Kit
         .gap(14.0)
         .items_center()
         .radius(8.0)
-        .fill(if system_selected { t.bg_active } else { t.bg_subtle })
-        .hover_fill(if system_selected { t.bg_active } else { t.bg_hover })
+        .fill(if system_selected {
+            t.bg_active
+        } else {
+            t.bg_subtle
+        })
+        .hover_fill(if system_selected {
+            t.bg_active
+        } else {
+            t.bg_hover
+        })
         .press_fill(t.bg_active)
         .border(
             if system_selected { 1.5 } else { 1.0 },
@@ -567,8 +582,7 @@ fn category_pill(cat: ServiceCategory, t: &ThemeTokens) -> El {
         ServiceCategory::Laminating => t.categories.laminating,
         ServiceCategory::Atk | ServiceCategory::Lainnya => t.categories.atk,
     };
-    el()
-        .px(10.0)
+    el().px(10.0)
         .py(5.0)
         .radius(999.0)
         .fill(accent.bg)

@@ -15,52 +15,50 @@ pub struct UiError {
 impl From<String> for UiError {
     fn from(detail: String) -> Self {
         let lower = detail.to_lowercase();
-        let (message, retryable) = if lower.contains("invalid_grant")
-            || lower.contains("401")
-            || lower.contains("unauthorized")
-        {
-            (
-                "Sesi Google berakhir atau akses ditolak. Silakan masuk ulang.",
-                false,
-            )
-        } else if lower.contains("database is locked") || lower.contains("database is busy") {
-            ("Database sedang digunakan. Silakan coba lagi.", true)
-        } else if lower.contains("disk i/o error") {
-            (
-                "Terjadi kesalahan saat membaca atau menulis penyimpanan.",
-                false,
-            )
-        } else if lower.contains("no such table") {
-            (
-                "Struktur database tidak lengkap. Periksa atau pulihkan database Anda.",
-                false,
-            )
-        } else if lower.contains("unique constraint failed") {
-            ("Data sudah ada. Gunakan nilai yang berbeda.", false)
-        } else if lower.contains("foreign key constraint failed") {
-            ("Data terkait tidak ditemukan atau masih digunakan.", false)
-        } else if lower.contains("readonly database") || lower.contains("read-only database") {
-            ("Database hanya dapat dibaca. Periksa izin aksesnya.", false)
-        } else if lower.contains("file is not a database") {
-            ("Berkas yang dipilih bukan database yang valid.", false)
-        } else if [
-            "timeout",
-            "timed out",
-            "error sending request",
-            "dns",
-            "connection",
-            "tls",
-        ]
-        .iter()
-        .any(|pattern| lower.contains(pattern))
-        {
-            (
-                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
-                true,
-            )
-        } else {
-            (detail.as_str(), false)
-        };
+        let (message, retryable) =
+            if lower.contains("invalid_grant") || lower.contains("unauthorized") {
+                (
+                    "Sesi Google berakhir atau akses ditolak. Silakan masuk ulang.",
+                    false,
+                )
+            } else if lower.contains("database is locked") || lower.contains("database is busy") {
+                ("Database sedang digunakan. Silakan coba lagi.", true)
+            } else if lower.contains("disk i/o error") {
+                (
+                    "Terjadi kesalahan saat membaca atau menulis penyimpanan.",
+                    false,
+                )
+            } else if lower.contains("no such table") {
+                (
+                    "Struktur database tidak lengkap. Periksa atau pulihkan database Anda.",
+                    false,
+                )
+            } else if lower.contains("unique constraint failed") {
+                ("Data sudah ada. Gunakan nilai yang berbeda.", false)
+            } else if lower.contains("foreign key constraint failed") {
+                ("Data terkait tidak ditemukan atau masih digunakan.", false)
+            } else if lower.contains("readonly database") || lower.contains("read-only database") {
+                ("Database hanya dapat dibaca. Periksa izin aksesnya.", false)
+            } else if lower.contains("file is not a database") {
+                ("Berkas yang dipilih bukan database yang valid.", false)
+            } else if [
+                "timeout",
+                "timed out",
+                "error sending request",
+                "dns",
+                "connection",
+                "tls",
+            ]
+            .iter()
+            .any(|pattern| lower.contains(pattern))
+            {
+                (
+                    "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                    true,
+                )
+            } else {
+                (detail.as_str(), false)
+            };
         Self {
             message: message.to_owned(),
             retryable,
@@ -324,6 +322,17 @@ mod error_tests {
                 false,
             ),
             ("Stok tidak cukup", "Stok tidak cukup", false),
+            // Regresi: angka/nama berkas yang memuat "401" tidak boleh dianggap error otorisasi.
+            (
+                "Stok tidak cukup, tersisa 401 lembar",
+                "Stok tidak cukup, tersisa 401 lembar",
+                false,
+            ),
+            (
+                "gagal menyimpan safety-before-import-20261217T140100.db",
+                "gagal menyimpan safety-before-import-20261217T140100.db",
+                false,
+            ),
             (
                 "Format tanggal harus YYYY-MM-DD",
                 "Format tanggal harus YYYY-MM-DD",
