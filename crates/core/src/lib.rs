@@ -42,3 +42,6 @@ pub trait Host {
     fn open_url(&self, url: &str) -> Result<(), CoreError>;
     fn pick_save_path(&self, suggested_name: &str) -> Result<Option<PathBuf>, CoreError>;
 }
+
+#[cfg(test)]
+mod tests;
