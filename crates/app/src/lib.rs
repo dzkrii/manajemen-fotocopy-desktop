@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backend;
+pub mod host;
 pub mod format;
 pub mod icons;
 pub mod pages;
