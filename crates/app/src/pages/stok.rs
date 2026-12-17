@@ -1,17 +1,17 @@
 //! Halaman persediaan bahan.
 use crate::format::format_qty;
-use crate::pages::{body_style, page_header, section_card};
+use crate::pages::{body_style, info_row, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
     EmptyState, ErrorBanner, Modal, Pager, PagerMetrics, danger_button_skin, primary_button_skin,
     secondary_button_skin,
 };
 use crate::{AppState, app_ctx, backend::UiError, icons};
-use fotocopy_core::stock::{StockItem, StockItemInput};
+use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput};
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, Cell, ControlSize, Field, Kit, SortDir, Table, TableColumn, TableState, TableStyle,
-    TextInput,
+    Button, Cell, ControlSize, Field, Kit, SegmentedControl, SortDir, Table, TableColumn,
+    TableState, TableStyle, TextInput,
 };
 
 const STOCK_PAGE_SIZE: usize = 20;
@@ -22,6 +22,40 @@ pub enum ItemInvalidField {
     Unit,
     Qty,
     MinQty,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MoveKind {
+    #[default]
+    In,
+    Out,
+    Adjust,
+}
+
+impl MoveKind {
+    pub fn as_api_str(self) -> &'static str {
+        match self {
+            Self::In => "in",
+            Self::Out => "out",
+            Self::Adjust => "adjust",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::In => 0,
+            Self::Out => 1,
+            Self::Adjust => 2,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => Self::Out,
+            2 => Self::Adjust,
+            _ => Self::In,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -47,6 +81,17 @@ pub struct StokState {
     pub item_form_error: Option<String>,
     pub item_invalid_field: Option<ItemInvalidField>,
     pub item_saving: bool,
+
+    // Modal mutasi stok
+    pub move_modal_open: bool,
+    pub move_target: Option<StockItem>,
+    pub move_type: MoveKind,
+    pub move_qty: TextEdit,
+    pub move_note: TextEdit,
+    pub move_initial_snapshot: (MoveKind, String, String),
+    pub move_error: Option<String>,
+    pub move_invalid_qty: bool,
+    pub move_saving: bool,
 }
 
 impl StokState {
@@ -62,6 +107,19 @@ impl StokState {
                 self.item_initial_snapshot.1.as_str(),
                 self.item_initial_snapshot.2.as_str(),
                 self.item_initial_snapshot.3.as_str(),
+            )
+    }
+
+    fn is_move_dirty(&self) -> bool {
+        self.move_modal_open
+            && (
+                self.move_type,
+                self.move_qty.text.as_str(),
+                self.move_note.text.as_str(),
+            ) != (
+                self.move_initial_snapshot.0,
+                self.move_initial_snapshot.1.as_str(),
+                self.move_initial_snapshot.2.as_str(),
             )
     }
 }
@@ -465,7 +523,307 @@ fn render_item_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
 }
 
 pub fn open_move(s: &mut AppState, item: &StockItem) {
+    open_move_with_type(s, item, MoveKind::In);
+}
+
+pub fn open_move_with_type(s: &mut AppState, item: &StockItem, kind: MoveKind) {
+    let qty_s = if kind == MoveKind::Adjust {
+        format_plain_number(item.qty)
+    } else {
+        "1".to_string()
+    };
     s.stok.active_item_id = Some(item.id.clone());
+    s.stok.move_target = Some(item.clone());
+    s.stok.move_type = kind;
+    s.stok.move_qty = TextEdit::new(&qty_s);
+    s.stok.move_note = TextEdit::new("");
+    s.stok.move_initial_snapshot = (kind, qty_s, String::new());
+    s.stok.move_error = None;
+    s.stok.move_invalid_qty = false;
+    s.stok.move_saving = false;
+    s.stok.move_modal_open = true;
+}
+
+pub fn set_move_type(s: &mut AppState, next_type: MoveKind) {
+    s.stok.move_type = next_type;
+    let qty_s = if next_type == MoveKind::Adjust {
+        s.stok
+            .move_target
+            .as_ref()
+            .map(|t| format_plain_number(t.qty))
+            .unwrap_or_else(|| "0".to_string())
+    } else {
+        "1".to_string()
+    };
+    s.stok.move_qty = TextEdit::new(&qty_s);
+    s.stok.move_error = None;
+    s.stok.move_invalid_qty = false;
+}
+
+pub fn submit_move(s: &mut AppState, tx: &mut Tx) {
+    let Some(target) = s.stok.move_target.clone() else {
+        return;
+    };
+    if s.stok.move_saving {
+        return;
+    }
+    s.stok.move_error = None;
+    s.stok.move_invalid_qty = false;
+
+    let Some(qty) = parse_number(&s.stok.move_qty.text) else {
+        s.stok.move_error = Some("Isi jumlah pergerakan stok yang valid.".to_string());
+        s.stok.move_invalid_qty = true;
+        tx.focus("stok-move-qty", true);
+        return;
+    };
+    if s.stok.move_type != MoveKind::Adjust && qty <= 0.0 {
+        s.stok.move_error = Some("Isi jumlah lebih dari 0.".to_string());
+        s.stok.move_invalid_qty = true;
+        tx.focus("stok-move-qty", true);
+        return;
+    }
+    if s.stok.move_type == MoveKind::Adjust && qty < 0.0 {
+        s.stok.move_error = Some("Isi stok fisik aktual 0 atau lebih.".to_string());
+        s.stok.move_invalid_qty = true;
+        tx.focus("stok-move-qty", true);
+        return;
+    }
+
+    let note_trimmed = s.stok.move_note.text.trim().to_string();
+    let note = if note_trimmed.is_empty() {
+        None
+    } else {
+        Some(note_trimmed)
+    };
+    let input = MoveInput {
+        stock_item_id: target.id,
+        r#type: s.stok.move_type.as_api_str().to_string(),
+        qty,
+        note,
+    };
+
+    s.stok.move_saving = true;
+    let started = app_ctx::run_job(
+        s,
+        "stok.move",
+        move |b| b.stock_move(input),
+        |s, tx, res| {
+            s.stok.move_saving = false;
+            match res {
+                Ok(updated) => {
+                    s.toasts.success(
+                        format!("Stok \"{}\" diperbarui", updated.name),
+                        Some(format!(
+                            "Stok saat ini: {} {}",
+                            format_qty(Some(updated.qty), 3),
+                            updated.unit
+                        )),
+                        tx,
+                    );
+                    s.stok.move_modal_open = false;
+                    load(s);
+                }
+                Err(err) => {
+                    s.stok.move_error = Some(err.message.clone());
+                    app_ctx::toast_error(s, tx, "Gagal memindahkan stok", &err);
+                }
+            }
+            true
+        },
+    );
+    if !started {
+        s.stok.move_saving = false;
+    }
+}
+
+fn render_move_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
+    let state = &s.stok;
+    let saving = state.move_saving;
+    let title = match &state.move_target {
+        Some(target) => format!("Pergerakan stok: {}", target.name),
+        None => "Pergerakan stok".to_string(),
+    };
+
+    let mut body = col().w_full().gap(14.0);
+    if let Some(target) = &state.move_target {
+        let current_row = el()
+            .w_full()
+            .px(12.0)
+            .py(8.0)
+            .radius(6.0)
+            .fill(t.bg_subtle)
+            .border(1.0, t.border)
+            .child(info_row(
+                "Stok saat ini",
+                &format!("{} {}", format_qty(Some(target.qty), 3), target.unit),
+                t,
+            ));
+
+        let type_control = Field::new()
+            .label("Jenis pergerakan")
+            .control(
+                SegmentedControl::new(
+                    &["Barang masuk (+)", "Barang keluar (-)", "Koreksi fisik (=)"],
+                    Some(state.move_type.index()),
+                )
+                .key("stok-move-type")
+                .segment_key(0, "stok-move-type-in")
+                .segment_key(1, "stok-move-type-out")
+                .segment_key(2, "stok-move-type-adjust")
+                .label("Jenis pergerakan")
+                .aria_disabled(saving)
+                .fit()
+                .on_pick(|s: &mut AppState, idx, _| {
+                    if !s.stok.move_saving {
+                        set_move_type(s, MoveKind::from_index(idx));
+                    }
+                })
+                .build(k),
+            )
+            .build(k);
+
+        let qty_label = match state.move_type {
+            MoveKind::In => format!("Jumlah masuk ({})", target.unit),
+            MoveKind::Out => format!("Jumlah keluar ({})", target.unit),
+            MoveKind::Adjust => format!("Jumlah stok fisik aktual ({})", target.unit),
+        };
+        let qty_field = Field::new()
+            .label(qty_label.clone())
+            .control(
+                TextInput::new(&state.move_qty)
+                    .label(qty_label)
+                    .placeholder("0")
+                    .width(None)
+                    .invalid(state.move_invalid_qty)
+                    .disabled(saving)
+                    .on_edit(|s: &mut AppState| &mut s.stok.move_qty)
+                    .on_change(|s: &mut AppState, _| {
+                        s.stok.move_invalid_qty = false;
+                        s.stok.move_error = None;
+                    })
+                    .on_submit(|s: &mut AppState, tx: &mut Tx| submit_move(s, tx))
+                    .build(k)
+                    .key("stok-move-qty"),
+            )
+            .build(k);
+
+        body = body.child(current_row).child(type_control).child(qty_field);
+
+        if let Some(q) = parse_number(&state.move_qty.text) {
+            let preview_qty = match state.move_type {
+                MoveKind::In => target.qty + q,
+                MoveKind::Out => target.qty - q,
+                MoveKind::Adjust => q,
+            };
+            let preview_color = if preview_qty < 0.0 {
+                t.danger
+            } else {
+                t.text_primary
+            };
+            let mut preview_row = row()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    text("Stok setelah simpan:")
+                        .font(body_style(13.0, 500.0))
+                        .color(t.text_secondary),
+                )
+                .child(
+                    text(format!(
+                        "{} {}",
+                        format_qty(Some(preview_qty), 3),
+                        target.unit
+                    ))
+                    .font(body_style(13.0, 600.0))
+                    .color(preview_color),
+                );
+            if state.move_type == MoveKind::Adjust {
+                let delta = ((preview_qty - target.qty) * 10000.0).round() / 10000.0;
+                let delta_str = if delta > 0.0 {
+                    format!("+{}", format_qty(Some(delta), 3))
+                } else {
+                    format_qty(Some(delta), 3)
+                };
+                preview_row = preview_row.child(
+                    text(format!("(selisih: {delta_str} {})", target.unit))
+                        .font(body_style(12.5, 400.0))
+                        .color(t.text_muted),
+                );
+            }
+            body = body.child(preview_row);
+        }
+
+        let note_placeholder = if state.move_type == MoveKind::In {
+            "Contoh: Beli 2 dus kertas dari supplier"
+        } else {
+            "Contoh: Hasil hitung ulang rak"
+        };
+        let note_field = Field::new()
+            .label("Catatan (opsional)")
+            .control(
+                TextInput::new(&state.move_note)
+                    .label("Catatan")
+                    .placeholder(note_placeholder)
+                    .width(None)
+                    .disabled(saving)
+                    .on_edit(|s: &mut AppState| &mut s.stok.move_note)
+                    .on_submit(|s: &mut AppState, tx: &mut Tx| submit_move(s, tx))
+                    .build(k)
+                    .key("stok-move-note"),
+            )
+            .build(k);
+        body = body.child(note_field);
+
+        if let Some(err_msg) = &state.move_error {
+            body = body.child(
+                ErrorBanner::new(err_msg)
+                    .key("stok-move-form-error")
+                    .build(t, k),
+            );
+        }
+    }
+
+    let footer = row()
+        .gap(8.0)
+        .items_center()
+        .child(
+            Button::new("Batal")
+                .skin(secondary_button_skin(t, k))
+                .disabled(saving)
+                .on_press(|s: &mut AppState, _: &mut Tx| {
+                    if !s.stok.move_saving {
+                        s.stok.move_modal_open = false;
+                    }
+                })
+                .build(k)
+                .key("stok-move-cancel-btn"),
+        )
+        .child(
+            Button::new(if saving {
+                "Menyimpan…"
+            } else {
+                "Simpan pergerakan"
+            })
+            .skin(primary_button_skin(t, k))
+            .disabled(saving)
+            .on_press(|s: &mut AppState, tx: &mut Tx| submit_move(s, tx))
+            .build(k)
+            .key("stok-move-save-btn"),
+        );
+
+    Modal::new("stok-move-modal", title)
+        .open(state.move_modal_open)
+        .width(620.0)
+        .close_disabled(saving)
+        .close_on_backdrop(!saving && !state.is_move_dirty())
+        .on_close(|s: &mut AppState| {
+            if !s.stok.move_saving {
+                s.stok.move_modal_open = false;
+            }
+        })
+        .child(body)
+        .footer(footer)
+        .build(k, overlays);
 }
 
 pub fn open_history(s: &mut AppState, item: &StockItem) {
@@ -530,6 +888,7 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     render_item_modal(s, t, k, overlays);
+    render_move_modal(s, t, k, overlays);
     let state = &s.stok;
     let mut card = section_card(t, k);
     let low = state.items.iter().filter(|item| item.is_low).count();
