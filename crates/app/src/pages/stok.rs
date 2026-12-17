@@ -1380,3 +1380,385 @@ pub fn view(
     }
     page.child(card)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use fotocopy_core::stock::{MoveInput, StockItemInput};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+
+    use super::*;
+    use crate::app_with_temp_backend;
+    use crate::pages::NavPage;
+
+    #[track_caller]
+    fn wait_until(rt: &mut Runtime<AppState>, mut cond: impl FnMut(&AppState) -> bool) {
+        for _ in 0..300 {
+            rt.frame(0.016);
+            if cond(&rt.state) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "timeout menunggu kondisi stok: loading={}, items={}, error={:?}, item_modal={}, item_saving={}, move_modal={}, move_saving={}, history_modal={}, history_loading={}, delete_target={}, delete_busy={}",
+            rt.state.stok.loading,
+            rt.state.stok.items.len(),
+            rt.state.stok.error,
+            rt.state.stok.item_modal_open,
+            rt.state.stok.item_saving,
+            rt.state.stok.move_modal_open,
+            rt.state.stok.move_saving,
+            rt.state.stok.history_modal_open,
+            rt.state.stok.history_loading,
+            rt.state.stok.delete_target.is_some(),
+            rt.state.stok.delete_busy,
+        );
+    }
+
+    fn click_key(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("elemen dengan key '{key}' harus ada"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+
+    fn type_text(rt: &mut Runtime<AppState>, value: &str) {
+        for ch in value.chars() {
+            rt.key(KeyEvent {
+                key: Key::Text(ch.to_string()),
+                mods: Mods::default(),
+            });
+        }
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn headless_stok_muat_tambah_ubah_mutasi_cari_urut_riwayat_dan_hapus() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+        let mut rt = app.headless_runtime((1160.0, 960.0), Env::default());
+        rt.frame(0.0);
+        click_key(&mut rt, "nav-stok");
+
+        // 1. Muat awal kosong -> EmptyState tampil.
+        wait_until(&mut rt, |s| !s.stok.loading);
+        assert!(rt.state.stok.items.is_empty());
+        assert!(rt.find("stok-empty").is_some());
+
+        // 2. Tambah item baru melalui modal + cek validasi form.
+        click_key(&mut rt, "stok-add-btn");
+        assert!(rt.state.stok.item_modal_open);
+        assert!(rt.find("stok-item-modal-dialog").is_some());
+
+        // Validasi nama kosong
+        click_key(&mut rt, "stok-item-save-btn");
+        assert_eq!(
+            rt.state.stok.item_form_error.as_deref(),
+            Some("Isi nama barang terlebih dahulu.")
+        );
+        assert!(rt.state.stok.item_modal_open);
+
+        // Validasi satuan kosong
+        rt.update(|s, _| {
+            s.stok.item_name = TextEdit::new("Kertas A4 70gr");
+            s.stok.item_unit = TextEdit::new("   ");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-item-save-btn");
+        assert_eq!(
+            rt.state.stok.item_form_error.as_deref(),
+            Some("Isi satuan barang terlebih dahulu.")
+        );
+        assert!(rt.state.stok.item_modal_open);
+
+        // Validasi stok awal negatif
+        rt.update(|s, _| {
+            s.stok.item_unit = TextEdit::new("rim");
+            s.stok.item_qty = TextEdit::new("-5");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-item-save-btn");
+        assert_eq!(
+            rt.state.stok.item_form_error.as_deref(),
+            Some("Jumlah stok awal harus 0 atau lebih.")
+        );
+        assert!(rt.state.stok.item_modal_open);
+
+        // Validasi batas minimum negatif
+        rt.update(|s, _| {
+            s.stok.item_qty = TextEdit::new("20");
+            s.stok.item_min_qty = TextEdit::new("-1");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-item-save-btn");
+        assert_eq!(
+            rt.state.stok.item_form_error.as_deref(),
+            Some("Batas minimum harus 0 atau lebih.")
+        );
+        assert!(rt.state.stok.item_modal_open);
+
+        // Ketik via keyboard pada input batas minimum dan simpan ke DB.
+        rt.update(|s, _| {
+            s.stok.item_name = TextEdit::new("");
+            s.stok.item_min_qty = TextEdit::new("10");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-item-name");
+        type_text(&mut rt, "Kertas A4 70gr");
+        click_key(&mut rt, "stok-item-save-btn");
+
+        wait_until(&mut rt, |s| {
+            !s.stok.item_saving
+                && !s.stok.item_modal_open
+                && !s.stok.loading
+                && s.stok.items.len() == 1
+        });
+        let kertas_id = rt.state.stok.items[0].id.clone();
+        let db_items = backend.stock_list().unwrap();
+        assert_eq!(db_items.len(), 1);
+        assert_eq!(db_items[0].name, "Kertas A4 70gr");
+        assert_eq!(db_items[0].unit, "rim");
+        assert!((db_items[0].qty - 20.0).abs() < 1e-9);
+        assert!((db_items[0].min_qty - 10.0).abs() < 1e-9);
+        assert!(!db_items[0].is_low);
+        assert!(rt.find("stok-low-notice").is_none());
+
+        // 3. Ubah item via tombol aksi Ubah -> naikkan batas minimum sehingga menipis.
+        let edit_key = format!("stok-act-ubah-{kertas_id}");
+        click_key(&mut rt, &edit_key);
+        assert!(rt.state.stok.item_modal_open);
+        assert_eq!(rt.state.stok.editing_id.as_deref(), Some(kertas_id.as_str()));
+        rt.update(|s, _| {
+            s.stok.item_name = TextEdit::new("Kertas A4 80gr");
+            s.stok.item_min_qty = TextEdit::new("25");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-item-save-btn");
+        wait_until(&mut rt, |s| {
+            !s.stok.item_saving
+                && !s.stok.item_modal_open
+                && !s.stok.loading
+                && s.stok.items.iter().any(|i| i.name == "Kertas A4 80gr")
+        });
+        let updated_db = backend.stock_list().unwrap();
+        assert_eq!(updated_db[0].name, "Kertas A4 80gr");
+        assert!((updated_db[0].qty - 20.0).abs() < 1e-9);
+        assert!((updated_db[0].min_qty - 25.0).abs() < 1e-9);
+        assert!(updated_db[0].is_low);
+        assert!(rt.find("stok-low-notice").is_some());
+
+        // 4. Mutasi stok: masuk (+15 -> 35), keluar berlebih ditolak (100 -> error core), keluar (-10 -> 25), koreksi (=8 -> 8).
+        let move_key = format!("stok-act-mutasi-{kertas_id}");
+        click_key(&mut rt, &move_key);
+        assert!(rt.state.stok.move_modal_open);
+        rt.update(|s, _| {
+            s.stok.move_qty = TextEdit::new("15");
+            s.stok.move_note = TextEdit::new("Restok dari supplier");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-move-save-btn");
+        wait_until(&mut rt, |s| {
+            !s.stok.move_saving
+                && !s.stok.move_modal_open
+                && !s.stok.loading
+                && s.stok.items.iter().any(|i| i.id == kertas_id && (i.qty - 35.0).abs() < 1e-9)
+        });
+        assert!((backend.stock_list().unwrap()[0].qty - 35.0).abs() < 1e-9);
+
+        // Keluar berlebih -> ditolak core ("Stok tidak cukup...") dan modal tetap terbuka.
+        click_key(&mut rt, &move_key);
+        click_key(&mut rt, "stok-move-type-out");
+        assert_eq!(rt.state.stok.move_type, MoveKind::Out);
+        rt.update(|s, _| {
+            s.stok.move_qty = TextEdit::new("100");
+            s.stok.move_note = TextEdit::new("Coba keluar berlebih");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-move-save-btn");
+        wait_until(&mut rt, |s| !s.stok.move_saving && s.stok.move_error.is_some());
+        assert!(rt.state.stok.move_modal_open);
+        let move_err = rt.state.stok.move_error.as_deref().unwrap();
+        assert!(
+            move_err.contains("Stok tidak cukup"),
+            "pesan core harus mengandung 'Stok tidak cukup', dapat: {move_err}"
+        );
+        assert!(rt.find("stok-move-form-error").is_some());
+        assert!((backend.stock_list().unwrap()[0].qty - 35.0).abs() < 1e-9);
+
+        // Keluar valid (-10 -> 25).
+        rt.update(|s, _| {
+            s.stok.move_qty = TextEdit::new("10");
+            s.stok.move_note = TextEdit::new("Dipakai cetak skripsi");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-move-save-btn");
+        wait_until(&mut rt, |s| {
+            !s.stok.move_saving
+                && !s.stok.move_modal_open
+                && !s.stok.loading
+                && s.stok.items.iter().any(|i| i.id == kertas_id && (i.qty - 25.0).abs() < 1e-9)
+        });
+        assert!((backend.stock_list().unwrap()[0].qty - 25.0).abs() < 1e-9);
+
+        // Koreksi fisik absolut (= 8).
+        click_key(&mut rt, &move_key);
+        click_key(&mut rt, "stok-move-type-adjust");
+        assert_eq!(rt.state.stok.move_type, MoveKind::Adjust);
+        rt.update(|s, _| {
+            s.stok.move_qty = TextEdit::new("8");
+            s.stok.move_note = TextEdit::new("Hitung ulang rak");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "stok-move-save-btn");
+        wait_until(&mut rt, |s| {
+            !s.stok.move_saving
+                && !s.stok.move_modal_open
+                && !s.stok.loading
+                && s.stok.items.iter().any(|i| i.id == kertas_id && (i.qty - 8.0).abs() < 1e-9)
+        });
+        assert!((backend.stock_list().unwrap()[0].qty - 8.0).abs() < 1e-9);
+
+        // 5. Filter menipis/habis, cari, dan urutkan.
+        let tinta = backend
+            .stock_save(StockItemInput {
+                id: None,
+                name: "Tinta Hitam".to_string(),
+                unit: "botol".to_string(),
+                qty: 100.0,
+                min_qty: 10.0,
+            })
+            .unwrap();
+        let spiral = backend
+            .stock_save(StockItemInput {
+                id: None,
+                name: "Spiral Kawat".to_string(),
+                unit: "pcs".to_string(),
+                qty: 0.0,
+                min_qty: 5.0,
+            })
+            .unwrap();
+        rt.update(|s, _| load(s));
+        wait_until(&mut rt, |s| !s.stok.loading && s.stok.items.len() == 3);
+
+        // Filter Menipis -> Kertas (8 <= 25) + Spiral (0 <= 5), tidak termasuk Tinta (100 > 10).
+        click_key(&mut rt, "stok-filter-menipis");
+        assert_eq!(filtered(&rt.state.stok).len(), 2);
+
+        // Filter Habis -> hanya Spiral (qty == 0).
+        click_key(&mut rt, "stok-filter-habis");
+        let habis_items = filtered(&rt.state.stok);
+        assert_eq!(habis_items.len(), 1);
+        assert_eq!(habis_items[0].id, spiral.id);
+
+        // Kembali ke Semua + cari "tinta".
+        click_key(&mut rt, "stok-filter-semua");
+        assert_eq!(filtered(&rt.state.stok).len(), 3);
+        rt.update(|s, _| {
+            s.stok.search = TextEdit::new("tinta");
+            s.stok.page = 1;
+        });
+        rt.frame(0.016);
+        let search_items = filtered(&rt.state.stok);
+        assert_eq!(search_items.len(), 1);
+        assert_eq!(search_items[0].id, tinta.id);
+
+        // Reset cari + urutkan berdasar qty menaik dan menurun.
+        rt.update(|s, _| {
+            s.stok.search = TextEdit::new("");
+            s.stok.sort = Some(("qty".to_string(), SortDir::Ascending));
+        });
+        rt.frame(0.016);
+        let asc_qtys: Vec<f64> = filtered(&rt.state.stok).iter().map(|i| i.qty).collect();
+        assert_eq!(asc_qtys, vec![0.0, 8.0, 100.0]);
+
+        rt.update(|s, _| {
+            s.stok.sort = Some(("qty".to_string(), SortDir::Descending));
+        });
+        rt.frame(0.016);
+        let desc_qtys: Vec<f64> = filtered(&rt.state.stok).iter().map(|i| i.qty).collect();
+        assert_eq!(desc_qtys, vec![100.0, 8.0, 0.0]);
+
+        // 6. Riwayat mutasi per bahan + paginasi (> 10 catatan).
+        for idx in 1..=8 {
+            backend
+                .stock_move(MoveInput {
+                    stock_item_id: kertas_id.clone(),
+                    r#type: "in".to_string(),
+                    qty: 1.0,
+                    note: Some(format!("Tambahan batch {idx}")),
+                })
+                .unwrap();
+        }
+        rt.update(|s, _| load(s));
+        wait_until(&mut rt, |s| !s.stok.loading);
+
+        let history_key = format!("stok-act-riwayat-{kertas_id}");
+        click_key(&mut rt, &history_key);
+        wait_until(&mut rt, |s| !s.stok.history_loading && !s.stok.history_movements.is_empty());
+        assert!(rt.state.stok.history_modal_open);
+        assert_eq!(rt.state.stok.history_movements.len(), 12);
+        assert!(rt.find("stok-history-table").is_some());
+        assert!(rt.find("stok-history-pager").is_some());
+        assert_eq!(rt.state.stok.history_page, 1);
+
+        click_key(&mut rt, "stok-history-pager-next");
+        assert_eq!(rt.state.stok.history_page, 2);
+        click_key(&mut rt, "stok-history-close-btn");
+        assert!(!rt.state.stok.history_modal_open);
+
+        // 7. Hapus dengan konfirmasi destruktif (batal lalu konfirmasi).
+        let del_key = format!("stok-act-hapus-{}", spiral.id);
+        click_key(&mut rt, &del_key);
+        assert!(rt.find("stok-delete-confirm-cancel").is_some());
+        assert!(rt.find("stok-delete-confirm-confirm").is_some());
+        click_key(&mut rt, "stok-delete-confirm-cancel");
+        assert!(rt.state.stok.delete_target.is_none());
+        assert_eq!(backend.stock_list().unwrap().len(), 3);
+
+        click_key(&mut rt, &del_key);
+        click_key(&mut rt, "stok-delete-confirm-confirm");
+        wait_until(&mut rt, |s| {
+            !s.stok.delete_busy
+                && s.stok.delete_target.is_none()
+                && !s.stok.loading
+                && s.stok.items.len() == 2
+        });
+        let remaining = backend.stock_list().unwrap();
+        assert_eq!(remaining.len(), 2);
+        assert!(remaining.iter().all(|i| i.id != spiral.id));
+    }
+
+    #[test]
+    fn headless_stok_galat_memuat_memunculkan_error_banner_dan_coba_lagi() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("fotocopy.db")).unwrap();
+            conn.execute("ALTER TABLE stock_items RENAME TO stock_items_bak", [])
+                .unwrap();
+        }
+
+        let mut rt = app.headless_runtime((1160.0, 960.0), Env::default());
+        rt.frame(0.0);
+        click_key(&mut rt, "nav-stok");
+        wait_until(&mut rt, |s| !s.stok.loading && s.stok.error.is_some());
+        assert!(rt.find("stok-error").is_some());
+        assert!(rt.find("stok-error-retry").is_some());
+
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("fotocopy.db")).unwrap();
+            conn.execute("ALTER TABLE stock_items_bak RENAME TO stock_items", [])
+                .unwrap();
+        }
+
+        click_key(&mut rt, "stok-error-retry");
+        wait_until(&mut rt, |s| !s.stok.loading && s.stok.error.is_none());
+        assert!(rt.find("stok-error").is_none());
+        assert!(rt.find("stok-empty").is_some());
+    }
+}
