@@ -1,14 +1,19 @@
 //! Halaman katalog layanan.
 
-use fotocopy_core::{services::Service, stock::StockItem};
-use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row};
-use rune_kit::{Button, Card, Cell, Kit, Table, TableColumn, TableState, TextInput};
+use fotocopy_core::{
+    services::{Service, ServiceInput},
+    stock::StockItem,
+};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row, text};
+use rune_kit::{Button, Card, Cell, Field, Kit, Table, TableColumn, TableState, TextInput};
 
 use crate::backend::UiError;
 use crate::format::format_rupiah_i64;
 use crate::pages::{info_row, page_header};
 use crate::theme::ThemeTokens;
-use crate::widgets::{EmptyState, Pager, PagerMetrics, secondary_button_skin};
+use crate::widgets::{
+    EmptyState, Modal, Pager, PagerMetrics, primary_button_skin, secondary_button_skin,
+};
 use crate::{AppState, app_ctx};
 
 /// Data katalog dan status pemuatan halaman.
@@ -23,6 +28,15 @@ pub struct LayananState {
     pub category: String,
     pub active_only: bool,
     pub table: TableState,
+    pub modal_open: bool,
+    pub saving: bool,
+    pub editing: Option<String>,
+    pub name: TextEdit,
+    pub form_category: TextEdit,
+    pub unit: TextEdit,
+    pub price: TextEdit,
+    pub active: bool,
+    pub form_error: Option<String>,
 }
 
 impl LayananState {
@@ -43,6 +57,87 @@ impl LayananState {
         let items = self.filtered();
         let m = PagerMetrics::compute(self.page, items.len(), 20);
         m.slice(&items).to_vec()
+    }
+}
+
+fn open_form(s: &mut AppState, id: Option<String>) {
+    let existing = id
+        .as_ref()
+        .and_then(|id| s.layanan.services.iter().find(|v| &v.id == id));
+    s.layanan.name = TextEdit::new(existing.map_or("", |v| &v.name));
+    s.layanan.form_category = TextEdit::new(existing.map_or("fotocopy", |v| &v.category));
+    s.layanan.unit = TextEdit::new(existing.map_or("lembar", |v| &v.unit));
+    s.layanan.price = TextEdit::new(&existing.map_or(500, |v| v.price).to_string());
+    s.layanan.active = existing.is_none_or(|v| v.active);
+    s.layanan.editing = id;
+    s.layanan.form_error = None;
+    s.layanan.modal_open = true;
+}
+
+fn save(s: &mut AppState, _tx: &mut Tx) {
+    if s.layanan.saving {
+        return;
+    }
+    let name = s.layanan.name.text.trim().to_string();
+    if name.is_empty() {
+        s.layanan.form_error = Some("Isi nama layanan terlebih dahulu.".into());
+        return;
+    }
+    let price = match s.layanan.price.text.trim().parse::<f64>() {
+        Ok(v) if v.is_finite() && v >= 0.0 && v.round() <= i64::MAX as f64 => v.round() as i64,
+        _ => {
+            s.layanan.form_error = Some("Isi harga dasar 0 atau lebih.".into());
+            return;
+        }
+    };
+    let old = s
+        .layanan
+        .editing
+        .as_ref()
+        .and_then(|id| s.layanan.services.iter().find(|v| &v.id == id));
+    let input = ServiceInput {
+        id: s.layanan.editing.clone(),
+        name,
+        category: s.layanan.form_category.text.clone(),
+        unit: s.layanan.unit.text.clone(),
+        price,
+        active: s.layanan.active,
+        tiers: old.map_or_else(Vec::new, |v| v.tiers.clone()),
+        stock_usage: old.map_or_else(Vec::new, |v| v.stock_usage.clone()),
+    };
+    let editing = input.id.is_some();
+    s.layanan.form_error = None;
+    s.layanan.saving = true;
+    if !app_ctx::run_job(
+        s,
+        "layanan.save",
+        move |b| b.service_save(input),
+        move |s, tx, result| {
+            s.layanan.saving = false;
+            match result {
+                Ok(saved) => {
+                    s.layanan.modal_open = false;
+                    s.toasts.success(
+                        if editing {
+                            "Layanan diperbarui"
+                        } else {
+                            "Layanan ditambahkan"
+                        },
+                        Some(saved.name),
+                        tx,
+                    );
+                    on_enter(s);
+                }
+                Err(err) => {
+                    s.layanan.form_error = Some(err.message.clone());
+                    app_ctx::toast_error(s, tx, "Gagal menyimpan layanan", &err);
+                }
+            }
+            true
+        },
+    ) {
+        s.layanan.saving = false;
+        s.layanan.form_error = Some("Backend tidak tersedia".into());
     }
 }
 
@@ -83,7 +178,7 @@ pub fn view(
     _cx: &mut Cx<AppState>,
     t: &ThemeTokens,
     k: &Kit,
-    _overlays: &mut Vec<El>,
+    overlays: &mut Vec<El>,
 ) -> El {
     let state = &s.layanan;
     let items = state.filtered();
@@ -91,15 +186,24 @@ pub fn view(
     let mut categories: Vec<String> = state.services.iter().map(|v| v.category.clone()).collect();
     categories.sort();
     categories.dedup();
-    let mut filters = row().gap(8.0).child(
-        TextInput::new(&state.search)
-            .label("Cari layanan")
-            .placeholder("Cari layanan atau kategori…")
-            .on_edit(|s: &mut AppState| &mut s.layanan.search)
-            .on_change(|s: &mut AppState, _| s.layanan.page = 1)
-            .build(k)
-            .key("layanan-search"),
-    );
+    let mut filters = row()
+        .gap(8.0)
+        .child(
+            Button::new("Tambah layanan")
+                .skin(primary_button_skin(t, k))
+                .on_press(|s: &mut AppState| open_form(s, None))
+                .build(k)
+                .key("layanan-add"),
+        )
+        .child(
+            TextInput::new(&state.search)
+                .label("Cari layanan")
+                .placeholder("Cari layanan atau kategori…")
+                .on_edit(|s: &mut AppState| &mut s.layanan.search)
+                .on_change(|s: &mut AppState, _| s.layanan.page = 1)
+                .build(k)
+                .key("layanan-search"),
+        );
     for (label, active_only) in [("Semua", false), ("Aktif", true)] {
         filters = filters.child(
             Button::new(label)
@@ -152,6 +256,8 @@ pub fn view(
                 .build(t),
         );
     } else {
+        let action_kit = k.clone();
+        let action_theme = t.clone();
         let table = Table::new(
             |s: &AppState| &s.layanan.table,
             |s: &mut AppState| &mut s.layanan.table,
@@ -180,9 +286,18 @@ pub fn view(
         .column(TableColumn::new("tiers", "Tier").width(70.0).sortable())
         .column(TableColumn::new("active", "Status").width(90.0).sortable())
         .column(TableColumn::new("actions", "Aksi").width(80.0))
-        .cell(|s: &AppState, i, column| {
+        .cell(move |s: &AppState, i, column| {
             let visible = s.layanan.visible();
             let item = visible[i];
+            if column == "actions" {
+                let id = item.id.clone();
+                return Cell::el(
+                    Button::new("Ubah")
+                        .skin(secondary_button_skin(&action_theme, &action_kit))
+                        .on_press(move |s: &mut AppState| open_form(s, Some(id.clone())))
+                        .build(&action_kit),
+                );
+            }
             Cell::text(match column {
                 "name" => item.name.clone(),
                 "category" => item.category.clone(),
@@ -214,6 +329,104 @@ pub fn view(
                 .on_page(|s: &mut AppState, page, _| s.layanan.page = page)
                 .build(t, k),
         );
+    }
+    if state.modal_open {
+        let name = Field::new()
+            .label("Nama layanan")
+            .control(
+                TextInput::new(&state.name)
+                    .label("Nama layanan")
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.layanan.name)
+                    .build(k)
+                    .key("layanan-name"),
+            )
+            .build(k);
+        let category = Field::new()
+            .label("Kategori")
+            .control(
+                TextInput::new(&state.form_category)
+                    .label("Kategori")
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.layanan.form_category)
+                    .build(k)
+                    .key("layanan-category"),
+            )
+            .build(k);
+        let unit = Field::new()
+            .label("Satuan")
+            .control(
+                TextInput::new(&state.unit)
+                    .label("Satuan")
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.layanan.unit)
+                    .build(k)
+                    .key("layanan-unit"),
+            )
+            .build(k);
+        let price = Field::new()
+            .label("Harga dasar (Rp)")
+            .control(
+                TextInput::new(&state.price)
+                    .label("Harga dasar (Rp)")
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.layanan.price)
+                    .build(k)
+                    .key("layanan-price"),
+            )
+            .build(k);
+        let mut body = col()
+            .gap(12.0)
+            .child(name)
+            .child(category)
+            .child(unit)
+            .child(price)
+            .child(
+                Button::new(if state.active {
+                    "Layanan aktif"
+                } else {
+                    "Layanan nonaktif"
+                })
+                .skin(secondary_button_skin(t, k))
+                .on_press(|s: &mut AppState| s.layanan.active = !s.layanan.active)
+                .build(k)
+                .key("layanan-active"),
+            );
+        if let Some(err) = &state.form_error {
+            body = body.child(text(err.clone()));
+        }
+        let footer = row()
+            .gap(8.0)
+            .child(
+                Button::new("Batal")
+                    .skin(secondary_button_skin(t, k))
+                    .disabled(state.saving)
+                    .on_press(|s: &mut AppState| s.layanan.modal_open = false)
+                    .build(k),
+            )
+            .child(
+                Button::new("Simpan")
+                    .skin(primary_button_skin(t, k))
+                    .disabled(state.saving)
+                    .on_press(|s: &mut AppState, tx: &mut Tx| save(s, tx))
+                    .build(k)
+                    .key("layanan-save"),
+            );
+        Modal::new(
+            "layanan-form",
+            if state.editing.is_some() {
+                "Ubah layanan"
+            } else {
+                "Tambah layanan baru"
+            },
+        )
+        .open(true)
+        .close_disabled(state.saving)
+        .body_scrollable(true)
+        .child(body)
+        .footer(footer)
+        .on_close(|s: &mut AppState| s.layanan.modal_open = false)
+        .build(k, overlays);
     }
     col()
         .key("page-layanan")
