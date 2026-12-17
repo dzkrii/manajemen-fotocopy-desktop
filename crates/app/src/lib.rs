@@ -5,6 +5,8 @@
 pub mod backend;
 pub mod charts;
 pub mod format;
+pub mod kasir_logic;
+pub mod report_agg;
 pub mod host;
 pub mod icons;
 pub mod pages;
