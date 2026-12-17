@@ -3,6 +3,9 @@
 
 mod view;
 
+#[cfg(test)]
+mod tests;
+
 use chrono::{Datelike, Duration, Local, NaiveDate};
 use fotocopy_core::transactions::{Filter, Transaction};
 use rune::{Cx, El, KeyEvent, TextEdit, Tx};
