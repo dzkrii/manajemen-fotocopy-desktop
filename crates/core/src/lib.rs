@@ -10,6 +10,7 @@ pub mod db;
 pub mod services;
 pub mod stock;
 pub mod transactions;
+pub mod reports;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
