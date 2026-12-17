@@ -2,11 +2,18 @@
 use crate::format::format_qty;
 use crate::pages::{page_header, section_card};
 use crate::theme::ThemeTokens;
-use crate::widgets::{EmptyState, Pager, PagerMetrics, secondary_button_skin};
-use crate::{AppState, app_ctx, backend::UiError};
+use crate::widgets::{
+    EmptyState, Pager, PagerMetrics, danger_button_skin, primary_button_skin,
+    secondary_button_skin,
+};
+use crate::{AppState, app_ctx, backend::UiError, icons};
 use fotocopy_core::stock::StockItem;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, Cell, Kit, SortDir, Table, TableColumn, TableState, TextInput};
+use rune_kit::{
+    Button, Cell, ControlSize, Kit, SortDir, Table, TableColumn, TableState, TableStyle, TextInput,
+};
+
+const STOCK_PAGE_SIZE: usize = 20;
 
 #[derive(Default)]
 pub struct StokState {
@@ -18,6 +25,7 @@ pub struct StokState {
     pub filter: u8,
     pub sort: Option<(String, SortDir)>,
     pub table: TableState,
+    pub active_item_id: Option<String>,
 }
 
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
@@ -82,8 +90,74 @@ fn filtered(s: &StokState) -> Vec<&StockItem> {
 
 fn paged(s: &StokState) -> Vec<&StockItem> {
     let items = filtered(s);
-    let m = PagerMetrics::compute(s.page, items.len(), 20);
+    let m = PagerMetrics::compute(s.page, items.len(), STOCK_PAGE_SIZE);
     m.slice(&items).to_vec()
+}
+
+pub fn open_create_item(s: &mut AppState) {
+    s.stok.active_item_id = None;
+}
+
+pub fn open_edit_item(s: &mut AppState, item: &StockItem) {
+    s.stok.active_item_id = Some(item.id.clone());
+}
+
+pub fn open_move(s: &mut AppState, item: &StockItem) {
+    s.stok.active_item_id = Some(item.id.clone());
+}
+
+pub fn open_history(s: &mut AppState, item: &StockItem) {
+    s.stok.active_item_id = Some(item.id.clone());
+}
+
+pub fn open_delete(s: &mut AppState, item: &StockItem) {
+    s.stok.active_item_id = Some(item.id.clone());
+}
+
+fn action_cell(item: &StockItem, t: &ThemeTokens, k: &Kit) -> El {
+    let item_mutasi = item.clone();
+    let item_riwayat = item.clone();
+    let item_ubah = item.clone();
+    let item_hapus = item.clone();
+    row()
+        .gap(4.0)
+        .items_center()
+        .child(
+            Button::new("Mutasi")
+                .control_size(ControlSize::Small)
+                .skin(secondary_button_skin(t, k))
+                .help(format!("Mutasi stok {}", item.name))
+                .on_press(move |s: &mut AppState, _: &mut Tx| open_move(s, &item_mutasi))
+                .build(k)
+                .key(format!("stok-act-mutasi-{}", item.id)),
+        )
+        .child(
+            Button::new("Riwayat")
+                .control_size(ControlSize::Small)
+                .skin(secondary_button_skin(t, k))
+                .help(format!("Riwayat mutasi {}", item.name))
+                .on_press(move |s: &mut AppState, _: &mut Tx| open_history(s, &item_riwayat))
+                .build(k)
+                .key(format!("stok-act-riwayat-{}", item.id)),
+        )
+        .child(
+            Button::new("Ubah")
+                .control_size(ControlSize::Small)
+                .skin(secondary_button_skin(t, k))
+                .help(format!("Ubah {}", item.name))
+                .on_press(move |s: &mut AppState, _: &mut Tx| open_edit_item(s, &item_ubah))
+                .build(k)
+                .key(format!("stok-act-ubah-{}", item.id)),
+        )
+        .child(
+            Button::new("Hapus")
+                .control_size(ControlSize::Small)
+                .skin(danger_button_skin(t, k))
+                .help(format!("Hapus {}", item.name))
+                .on_press(move |s: &mut AppState, _: &mut Tx| open_delete(s, &item_hapus))
+                .build(k)
+                .key(format!("stok-act-hapus-{}", item.id)),
+        )
 }
 
 pub fn view(
@@ -105,7 +179,7 @@ pub fn view(
             .wrap(),
         );
     }
-    let mut controls = row().w_full().gap(8.0).child(
+    let mut controls = row().w_full().gap(8.0).items_center().child(
         TextInput::new(&state.search)
             .label("Cari item stok")
             .placeholder("Cari nama atau satuan")
@@ -114,15 +188,27 @@ pub fn view(
             .build(k)
             .key("stok-search"),
     );
-    for (filter, label) in [(0, "Semua"), (1, "Menipis"), (2, "Habis")] {
+    for (filter, key, label) in [
+        (0, "stok-filter-semua", "Semua"),
+        (1, "stok-filter-menipis", "Menipis"),
+        (2, "stok-filter-habis", "Habis"),
+    ] {
+        let active = state.filter == filter;
+        let skin = if active {
+            primary_button_skin(t, k)
+        } else {
+            secondary_button_skin(t, k)
+        };
         controls = controls.child(
             Button::new(label)
-                .skin(secondary_button_skin(t, k))
+                .skin(skin)
+                .pressed(active)
                 .on_press(move |s: &mut AppState, _: &mut Tx| {
                     s.stok.filter = filter;
                     s.stok.page = 1;
                 })
-                .build(k),
+                .build(k)
+                .key(key),
         );
     }
     card = card.child(controls);
@@ -146,15 +232,23 @@ pub fn view(
                 .build(t),
             );
         } else {
-            let danger = t.danger;
-            let warning = t.warning;
-            let success = t.success;
+            let m = PagerMetrics::compute(state.page, items.len(), STOCK_PAGE_SIZE);
+            let visible_len = m.slice(&items).len();
+            let row_height = 36.0;
+            let header_height = 34.0;
+            let tokens = *t;
+            let kit = k.clone();
             let table = Table::new(
                 |s: &AppState| &s.stok.table,
                 |s: &mut AppState| &mut s.stok.table,
                 |s: &AppState| paged(&s.stok).len(),
                 |s: &AppState, i| std::borrow::Cow::Owned(paged(&s.stok)[i].id.clone()),
             )
+            .style(TableStyle {
+                row_height,
+                header_height,
+                ..TableStyle::from_kit(k)
+            })
             .name("Tabel daftar stok barang")
             .column(
                 TableColumn::new("name", "Nama")
@@ -162,10 +256,15 @@ pub fn view(
                     .min(140.0)
                     .sortable(),
             )
-            .column(TableColumn::new("unit", "Satuan").width(90.0).sortable())
-            .column(TableColumn::new("qty", "Qty").width(90.0).sortable())
-            .column(TableColumn::new("min", "Minimum").width(100.0).sortable())
-            .column(TableColumn::new("status", "Status").width(100.0).sortable())
+            .column(TableColumn::new("unit", "Satuan").width(80.0).sortable())
+            .column(TableColumn::new("qty", "Qty").width(80.0).sortable())
+            .column(TableColumn::new("min", "Minimum").width(84.0).sortable())
+            .column(TableColumn::new("status", "Status").width(90.0).sortable())
+            .column(
+                TableColumn::new("actions", "Aksi")
+                    .width(248.0)
+                    .resizable(false),
+            )
             .cell(move |s: &AppState, i, col| {
                 let items = paged(&s.stok);
                 let item = items[i];
@@ -174,9 +273,10 @@ pub fn view(
                     "unit" => Cell::text(item.unit.clone()),
                     "qty" => Cell::text(format_qty(Some(item.qty), 3)),
                     "min" => Cell::text(format_qty(Some(item.min_qty), 3)),
-                    _ if item.qty <= 0.0 => Cell::text("Habis").color(danger),
-                    _ if item.is_low => Cell::text("Menipis").color(warning),
-                    _ => Cell::text("Aman").color(success),
+                    "actions" => Cell::el(action_cell(item, &tokens, &kit)),
+                    _ if item.qty <= 0.0 => Cell::text("Habis").color(tokens.danger),
+                    _ if item.is_low => Cell::text("Menipis").color(tokens.warning),
+                    _ => Cell::text("Aman").color(tokens.success),
                 }
             })
             .on_sort(|s: &mut AppState, col, dir, _| {
@@ -184,10 +284,10 @@ pub fn view(
                 s.stok.page = 1;
             })
             .build(s, k)
-            .h((items.len().min(20) as f32 * 28.0) + 30.0);
+            .h((visible_len as f32 * row_height) + header_height);
             card = card.child(table);
             if let Some(pager) =
-                Pager::new("stok-pager", state.page, items.len(), 20, "barang stok")
+                Pager::new("stok-pager", m.page, items.len(), STOCK_PAGE_SIZE, "barang stok")
                     .on_page(|s: &mut AppState, page, _| s.stok.page = page)
                     .build(t, k)
             {
@@ -195,14 +295,28 @@ pub fn view(
             }
         }
     }
+    let add_btn = Button::new("Tambah item stok")
+        .skin(primary_button_skin(t, k))
+        .icon(&icons::PLUS)
+        .on_press(|s: &mut AppState, _: &mut Tx| open_create_item(s))
+        .build(k)
+        .key("stok-add-btn");
     col()
         .key("page-stok")
         .w_full()
         .gap(20.0)
-        .child(page_header(
-            "Stok",
-            "Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan.",
-            t,
-        ))
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(16.0)
+                .child(col().grow(1.0).min_w(0.0).child(page_header(
+                    "Stok",
+                    "Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan.",
+                    t,
+                )))
+                .child(add_btn),
+        )
         .child(card)
 }
