@@ -1,11 +1,13 @@
 //! Halaman katalog layanan.
 
 use fotocopy_core::{
-    services::{PriceTier, Service, ServiceInput},
+    services::{PriceTier, Service, ServiceInput, StockUsage},
     stock::StockItem,
 };
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, Card, Cell, Field, Kit, Table, TableColumn, TableState, TextInput};
+use rune_kit::{
+    Button, Card, Cell, Field, Kit, Select, SelectOption, Table, TableColumn, TableState, TextInput,
+};
 
 use crate::backend::UiError;
 use crate::format::format_rupiah_i64;
@@ -20,6 +22,12 @@ use crate::{AppState, app_ctx};
 pub struct TierForm {
     pub min: TextEdit,
     pub price: TextEdit,
+}
+
+#[derive(Default)]
+pub struct UsageForm {
+    pub stock_id: String,
+    pub qty: TextEdit,
 }
 
 /// Data katalog dan status pemuatan halaman.
@@ -44,6 +52,8 @@ pub struct LayananState {
     pub active: bool,
     pub form_error: Option<String>,
     pub tiers: Vec<TierForm>,
+    pub usage: Vec<UsageForm>,
+    pub usage_select_open: Option<usize>,
 }
 
 impl LayananState {
@@ -85,6 +95,16 @@ fn open_form(s: &mut AppState, id: Option<String>) {
             })
             .collect()
     });
+    s.layanan.usage = existing.map_or_else(Vec::new, |v| {
+        v.stock_usage
+            .iter()
+            .map(|u| UsageForm {
+                stock_id: u.stock_item_id.clone(),
+                qty: TextEdit::new(&u.qty_per_unit.to_string()),
+            })
+            .collect()
+    });
+    s.layanan.usage_select_open = None;
     s.layanan.editing = id;
     s.layanan.form_error = None;
     s.layanan.modal_open = true;
@@ -143,11 +163,29 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
             price: tier_price.round() as i64,
         });
     }
-    let old = s
-        .layanan
-        .editing
-        .as_ref()
-        .and_then(|id| s.layanan.services.iter().find(|v| &v.id == id));
+    let mut usage = Vec::new();
+    for u in &s.layanan.usage {
+        if u.stock_id.is_empty() {
+            s.layanan.form_error = Some("Pilih barang stok pada pemakaian stok.".into());
+            return;
+        }
+        let qty = u
+            .qty
+            .text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0);
+        let Some(qty) = qty else {
+            s.layanan.form_error = Some("Isi qty pemakaian stok per unit lebih dari 0.".into());
+            return;
+        };
+        usage.push(StockUsage {
+            id: String::new(),
+            stock_item_id: u.stock_id.clone(),
+            qty_per_unit: qty,
+        });
+    }
     let input = ServiceInput {
         id: s.layanan.editing.clone(),
         name,
@@ -156,7 +194,7 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
         price,
         active: s.layanan.active,
         tiers,
-        stock_usage: old.map_or_else(Vec::new, |v| v.stock_usage.clone()),
+        stock_usage: usage,
     };
     let editing = input.id.is_some();
     s.layanan.form_error = None;
@@ -486,6 +524,79 @@ pub fn view(
                             .skin(secondary_button_skin(t, k))
                             .on_press(move |s: &mut AppState| {
                                 s.layanan.tiers.remove(i);
+                            })
+                            .build(k),
+                    ),
+            );
+        }
+        body = body
+            .child(text("Pemakaian stok per satuan (opsional)"))
+            .child(
+                Button::new("Tambah pemakaian stok")
+                    .skin(secondary_button_skin(t, k))
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
+                        let first = s
+                            .layanan
+                            .stock
+                            .iter()
+                            .find(|v| !s.layanan.usage.iter().any(|u| u.stock_id == v.id))
+                            .or_else(|| s.layanan.stock.first());
+                        if let Some(item) = first {
+                            s.layanan.usage.push(UsageForm {
+                                stock_id: item.id.clone(),
+                                qty: TextEdit::new("1"),
+                            });
+                        } else {
+                            s.toasts.info(
+                                "Belum ada item stok",
+                                Some("Tambahkan barang di menu Stok terlebih dahulu.".into()),
+                                tx,
+                            );
+                        }
+                    })
+                    .build(k)
+                    .key("layanan-usage-add"),
+            );
+        for (i, usage) in state.usage.iter().enumerate() {
+            let options: Vec<_> = state
+                .stock
+                .iter()
+                .map(|v| SelectOption::new(v.id.clone(), format!("{} ({})", v.name, v.unit)))
+                .collect();
+            let select = Select::options(format!("layanan-usage-stock-{i}"), options)
+                .label("Barang stok")
+                .current(Some(&usage.stock_id))
+                .open(state.usage_select_open == Some(i))
+                .on_toggle(move |s: &mut AppState| {
+                    s.layanan.usage_select_open = if s.layanan.usage_select_open == Some(i) {
+                        None
+                    } else {
+                        Some(i)
+                    }
+                })
+                .on_close(|s: &mut AppState| s.layanan.usage_select_open = None)
+                .on_choose(move |s: &mut AppState, value: &str, _| {
+                    s.layanan.usage[i].stock_id = value.to_string();
+                    s.layanan.usage_select_open = None;
+                })
+                .build(k, overlays);
+            body = body.child(
+                row()
+                    .gap(8.0)
+                    .child(select)
+                    .child(
+                        TextInput::new(&usage.qty)
+                            .label("Qty per satuan")
+                            .on_edit(move |s: &mut AppState| &mut s.layanan.usage[i].qty)
+                            .build(k)
+                            .key(format!("layanan-usage-qty-{i}")),
+                    )
+                    .child(
+                        Button::new("Hapus pemakaian")
+                            .skin(secondary_button_skin(t, k))
+                            .on_press(move |s: &mut AppState| {
+                                s.layanan.usage.remove(i);
+                                s.layanan.usage_select_open = None;
                             })
                             .build(k),
                     ),
