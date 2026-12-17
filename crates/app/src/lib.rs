@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod charts;
 pub mod format;
 pub mod host;
 pub mod icons;
