@@ -8,6 +8,7 @@ use std::{path::PathBuf, sync::Mutex};
 
 pub mod db;
 pub mod backup;
+pub mod google;
 pub mod services;
 pub mod stock;
 pub mod transactions;

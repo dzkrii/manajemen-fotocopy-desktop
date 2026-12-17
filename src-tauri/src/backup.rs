@@ -1,9 +1,9 @@
-use crate::{AppDb, db};
+use crate::AppDb;
 use chrono::Local;
-use std::{fs, path::{Path, PathBuf}};
+pub use fotocopy_core::backup::{BackupFile, BackupInfo, validate_name};
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
-pub use fotocopy_core::backup::{BackupInfo, BackupFile, lock_backup, copy_db, validate_backup, info, validate_name};
 fn app_db_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
@@ -15,17 +15,27 @@ fn backups_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn create_auto(app: &AppHandle, state: &AppDb) -> Result<BackupFile, String> {
-    fotocopy_core::backup::create_auto(&app.path().app_data_dir().map_err(|e| e.to_string())?, &state.0)
+    fotocopy_core::backup::create_auto(
+        &app.path().app_data_dir().map_err(|e| e.to_string())?,
+        &state.0,
+    )
 }
-pub(crate) fn install_import(app: &AppHandle, state: &AppDb, source: &Path) -> Result<BackupInfo, String> {
+pub(crate) fn install_import(
+    app: &AppHandle,
+    state: &AppDb,
+    source: &Path,
+) -> Result<BackupInfo, String> {
     install_import_at(state, source, &app_db_path(app)?, &backups_dir(app)?)
 }
-pub(crate) fn install_import_at(state: &AppDb, source: &Path, target: &Path, backup_dir: &Path) -> Result<BackupInfo, String> {
+pub(crate) fn install_import_at(
+    state: &AppDb,
+    source: &Path,
+    target: &Path,
+    backup_dir: &Path,
+) -> Result<BackupInfo, String> {
     fotocopy_core::backup::install_import_at(&state.0, source, target, backup_dir)
 }
-pub(crate) fn install_import_at_locked(state: &AppDb, source: &Path, target: &Path, backup_dir: &Path) -> Result<BackupInfo, String> {
-    fotocopy_core::backup::install_import_at_locked(&state.0, source, target, backup_dir)
-}
+
 #[tauri::command]
 pub async fn backup_export_dialog(
     app: AppHandle,
@@ -43,10 +53,7 @@ pub async fn backup_export_dialog(
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    let _guard = lock_backup()?;
-    let c = db::conn(&state)?;
-    copy_db(&c, &path)?;
-    Ok(Some(info(&path)?))
+    Ok(Some(fotocopy_core::backup::export(&state.0, &path)?))
 }
 #[tauri::command]
 pub async fn backup_import_dialog(
@@ -90,18 +97,11 @@ pub fn backup_restore(
 
 pub fn startup_auto_backup(app: AppHandle) {
     let state_ptr = app.state::<AppDb>();
-    let dir = backups_dir(&app).ok();
-    let due = dir
-        .and_then(|d| {
-            fs::read_dir(d).ok().map(|it| {
-                it.filter_map(Result::ok)
-                    .filter(|e| e.file_name().to_string_lossy().starts_with("auto-"))
-                    .filter_map(|e| e.metadata().ok()?.modified().ok())
-                    .max()
-            })
-        })
-        .flatten()
-        .map(|t| t.elapsed().unwrap_or_default() > std::time::Duration::from_secs(86400))
+    let due = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| fotocopy_core::backup::auto_backup_due(&dir))
         .unwrap_or(true);
     if due && let Err(e) = create_auto(&app, &state_ptr) {
         eprintln!("Backup otomatis gagal: {e}");
