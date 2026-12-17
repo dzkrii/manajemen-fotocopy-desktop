@@ -955,6 +955,17 @@ mod tests {
         });
         assert_eq!(rt.state.layanan.filtered().len(), 25);
         assert_eq!(rt.state.layanan.visible().len(), 5);
+        rt.frame(0.016);
+        click(&mut rt, "price");
+        let prices: Vec<_> = rt
+            .state
+            .layanan
+            .filtered()
+            .iter()
+            .map(|v| v.price)
+            .collect();
+        assert!(prices.windows(2).all(|w| w[0] <= w[1]) || prices.windows(2).all(|w| w[0] >= w[1]));
+        assert_eq!(rt.state.layanan.page, 1);
         rt.update(|s, _| {
             s.layanan.active_only = true;
             s.layanan.search = TextEdit::new("uji 02");
