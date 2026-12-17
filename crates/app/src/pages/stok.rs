@@ -3,14 +3,14 @@ use crate::format::{StockMovementType, format_date_time, format_qty, movement_ty
 use crate::pages::{body_style, info_row, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
-    ConfirmDialog, EmptyState, ErrorBanner, Modal, Pager, PagerMetrics, danger_button_skin,
-    primary_button_skin, secondary_button_skin,
+    ConfirmDialog, EmptyState, ErrorBanner, ErrorBannerVariant, Modal, Pager, PagerMetrics,
+    danger_button_skin, primary_button_skin, secondary_button_skin,
 };
 use crate::{AppState, app_ctx, backend::UiError, icons};
 use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput, StockMovement};
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, Cell, ControlSize, Field, Kit, SegmentedControl, SortDir, Table, TableColumn,
+    Button, Callout, Cell, ControlSize, Field, Kit, SegmentedControl, SortDir, Table, TableColumn,
     TableState, TableStyle, TextInput,
 };
 
@@ -1193,15 +1193,6 @@ pub fn view(
     let state = &s.stok;
     let mut card = section_card(t, k);
     let low = state.items.iter().filter(|item| item.is_low).count();
-    if low > 0 {
-        card = card.child(
-            text(format!(
-                "Ada {low} item stok menipis (sama atau di bawah batas minimum)."
-            ))
-            .color(t.warning)
-            .wrap(),
-        );
-    }
     let mut controls = row().w_full().gap(8.0).items_center().child(
         TextInput::new(&state.search)
             .label("Cari item stok")
@@ -1240,19 +1231,52 @@ pub fn view(
     } else if let Some(err) = &state.error {
         card = card.child(
             app_ctx::error_banner("stok-error", "Gagal memuat daftar stok.", err)
+                .variant(ErrorBannerVariant::Empty)
                 .on_retry(|s: &mut AppState| load(s))
                 .build(t, k),
         );
     } else {
         let items = filtered(state);
         if items.is_empty() {
+            let empty_title = if state.items.is_empty() {
+                "Belum ada item stok."
+            } else if state.filter == 1 {
+                "Tidak ada stok menipis."
+            } else if state.filter == 2 {
+                "Tidak ada stok habis."
+            } else {
+                "Tidak ada item stok yang sesuai."
+            };
+            let empty_desc = if state.items.is_empty() {
+                "Tambahkan item stok pertama seperti Kertas A4, Toner, atau Spiral Kawat."
+            } else if state.filter == 1 && state.search.text.trim().is_empty() {
+                "Semua barang stok saat ini berada di atas batas minimum."
+            } else {
+                "Coba kata kunci lain atau reset filter untuk melihat semua barang."
+            };
+            let empty_action = if state.items.is_empty() {
+                Button::new("Tambah item stok")
+                    .skin(primary_button_skin(t, k))
+                    .on_press(|s: &mut AppState, _: &mut Tx| open_create_item(s))
+                    .build(k)
+                    .key("stok-empty-add-btn")
+            } else {
+                Button::new("Reset filter")
+                    .skin(secondary_button_skin(t, k))
+                    .on_press(|s: &mut AppState, _: &mut Tx| {
+                        s.stok.search = TextEdit::new("");
+                        s.stok.filter = 0;
+                        s.stok.page = 1;
+                    })
+                    .build(k)
+                    .key("stok-empty-reset-btn")
+            };
             card = card.child(
-                EmptyState::new(if state.items.is_empty() {
-                    "Belum ada item stok."
-                } else {
-                    "Tidak ada item stok yang sesuai."
-                })
-                .build(t),
+                EmptyState::new(empty_title)
+                    .key("stok-empty")
+                    .description(empty_desc)
+                    .action(empty_action)
+                    .build(t),
             );
         } else {
             let m = PagerMetrics::compute(state.page, items.len(), STOCK_PAGE_SIZE);
@@ -1324,7 +1348,7 @@ pub fn view(
         .on_press(|s: &mut AppState, _: &mut Tx| open_create_item(s))
         .build(k)
         .key("stok-add-btn");
-    col()
+    let mut page = col()
         .key("page-stok")
         .w_full()
         .gap(20.0)
@@ -1340,6 +1364,19 @@ pub fn view(
                     t,
                 )))
                 .child(add_btn),
-        )
-        .child(card)
+        );
+    if !state.loading && state.error.is_none() && low > 0 {
+        page = page.child(
+            Callout::warning()
+                .role("region")
+                .label("Peringatan stok menipis")
+                .icon(&icons::ALERT)
+                .description(format!(
+                    "Ada {low} item stok menipis (sama atau di bawah batas minimum)."
+                ))
+                .build(k)
+                .key("stok-low-notice"),
+        );
+    }
+    page.child(card)
 }
