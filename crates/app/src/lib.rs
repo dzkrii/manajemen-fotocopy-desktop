@@ -9,14 +9,80 @@ pub mod host;
 pub mod icons;
 pub mod pages;
 pub mod theme;
+pub mod widgets;
 
-use rune::{AppSpec, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{
+    AppSpec, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text,
+};
 
-use crate::pages::{AppState, NavPage, render_active_page};
+use crate::pages::kasir::KasirState;
+use crate::pages::laporan::LaporanState;
+use crate::pages::layanan::LayananState;
+use crate::pages::pengaturan::PengaturanState;
+use crate::pages::riwayat::RiwayatState;
+use crate::pages::stok::StokState;
+use crate::pages::{NavPage, handle_key, render_active_page};
 use crate::theme::{ThemeId, ThemePreference, ThemeTokens, theme_tokens};
+use crate::widgets::{ConfirmDialog, EmptyState, ErrorBanner, Pager, ToastKind, ToastQueue};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WidgetPreview {
+    ConfirmDialog,
+    Pager,
+}
+
+/// State global aplikasi; setiap halaman menyimpan sub-statenya di modul halamannya masing-masing.
+pub struct AppState {
+    pub active_page: NavPage,
+    pub theme_pref: ThemePreference,
+    pub system_dark_override: Option<bool>,
+    pub store_name: String,
+    pub store_address: String,
+    pub store_phone: String,
+    pub toasts: ToastQueue,
+    pub kasir: KasirState,
+    pub riwayat: RiwayatState,
+    pub layanan: LayananState,
+    pub stok: StokState,
+    pub laporan: LaporanState,
+    pub pengaturan: PengaturanState,
+    widget_preview: Option<WidgetPreview>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            active_page: NavPage::Kasir,
+            theme_pref: ThemePreference::Sistem,
+            system_dark_override: None,
+            store_name: "Toko Fotocopy".to_string(),
+            store_address: "Jl. Contoh No. 12, Jakarta".to_string(),
+            store_phone: "0812-3456-7890".to_string(),
+            toasts: ToastQueue::new(),
+            kasir: KasirState::default(),
+            riwayat: RiwayatState::default(),
+            layanan: LayananState::default(),
+            stok: StokState::default(),
+            laporan: LaporanState::default(),
+            pengaturan: PengaturanState::default(),
+            widget_preview: None,
+        }
+    }
+}
+
+impl AppState {
+    pub fn effective_system_dark(&self, cx_dark: bool) -> bool {
+        self.system_dark_override.unwrap_or(cx_dark)
+    }
+
+    pub fn resolved_theme_id(&self, cx_dark: bool) -> ThemeId {
+        self.theme_pref.resolve(self.effective_system_dark(cx_dark))
+    }
+}
 
 fn kbd_chip(label: &str, t: &ThemeTokens) -> El {
-    el().px(5.0)
+    el()
+        .px(5.0)
         .py(2.0)
         .radius(4.0)
         .fill(t.bg_subtle)
@@ -66,7 +132,8 @@ fn sidebar(s: &AppState, t: &ThemeTokens) -> El {
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
         .child(
-            el().size(34.0, 34.0)
+            el()
+                .size(34.0, 34.0)
                 .radius(8.0)
                 .center()
                 .fill(t.accent_solid)
@@ -117,11 +184,7 @@ fn sidebar(s: &AppState, t: &ThemeTokens) -> El {
                 .gap(4.0)
                 .items_center()
                 .child(kbd_chip("/", t))
-                .child(
-                    text("atau")
-                        .font(TextStyle::new(11.0, 400.0))
-                        .color(t.text_muted),
-                )
+                .child(text("atau").font(TextStyle::new(11.0, 400.0)).color(t.text_muted))
                 .child(kbd_chip("F2", t))
                 .child(
                     text("cari layanan")
@@ -153,13 +216,69 @@ fn sidebar(s: &AppState, t: &ThemeTokens) -> El {
         .child(footer)
 }
 
+fn render_widget_preview(
+    preview: WidgetPreview,
+    t: &ThemeTokens,
+    k: &rune_kit::Kit,
+    overlays: &mut Vec<El>,
+) -> Option<El> {
+    match preview {
+        WidgetPreview::ConfirmDialog => {
+            ConfirmDialog::new(
+                "preview-confirm",
+                "Batalkan Transaksi #TRX-20261217-004?",
+                "Transaksi yang dibatalkan akan mengembalikan stok bahan terkait dan tercatat di riwayat.",
+            )
+            .open(true)
+            .danger(true)
+            .confirm_label("Ya, Batalkan")
+            .cancel_label("Kembali")
+            .build(t, k, overlays);
+            None
+        }
+        WidgetPreview::Pager => {
+            let mut card = col()
+                .key("preview-pager-panel")
+                .w_full()
+                .gap(16.0)
+                .padding(20.0)
+                .radius(10.0)
+                .fill(t.bg_surface)
+                .border(1.0, t.border)
+                .child(
+                    text("Pratinjau Widget Bersama")
+                        .font(TextStyle::new(17.0, 700.0))
+                        .color(t.text_primary),
+                )
+                .child(
+                    ErrorBanner::new("Koneksi cadangan belum terhubung. Data lokal tetap aman.")
+                        .title("Peringatan Sinkronisasi")
+                        .on_retry(|_: &mut AppState| {})
+                        .build(t, k),
+                )
+                .child(
+                    EmptyState::new("Belum ada transaksi pada filter ini")
+                        .description("Ubah rentang tanggal atau buat transaksi baru di halaman Kasir.")
+                        .build(t),
+                );
+            if let Some(pager) = Pager::new("preview-pager", 2, 47, 10, "transaksi").build(t, k) {
+                card = card.child(pager);
+            }
+            Some(card)
+        }
+    }
+}
+
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let cx_dark = cx.system_dark();
     let theme_id = s.resolved_theme_id(cx_dark);
     let tokens = theme_tokens(theme_id);
     let kit = tokens.to_kit();
 
-    let content = col()
+    let mut overlays = Vec::new();
+    let page_el = render_active_page(s, cx, &tokens, &kit, &mut overlays);
+
+    let mut content = col()
         .key("main-content")
         .grow(1.0)
         .min_w(0.0)
@@ -168,16 +287,37 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .scroll(ScrollSpec::default())
         .px(32.0)
         .py(28.0)
+        .gap(20.0)
         .fill(tokens.bg_app)
-        .child(render_active_page(s, cx_dark, &tokens, &kit));
+        .child(page_el);
 
-    row()
+    if let Some(preview) = s.widget_preview
+        && let Some(extra) = render_widget_preview(preview, &tokens, &kit, &mut overlays)
+    {
+        content = content.child(extra);
+    }
+
+    widgets::toast::view(
+        &s.toasts,
+        &tokens,
+        &kit,
+        &mut overlays,
+        |s: &mut AppState| &mut s.toasts,
+    );
+
+    let shell = row()
         .key("app-shell")
         .w_full()
         .h_full()
         .fill(tokens.bg_app)
         .child(sidebar(s, &tokens))
-        .child(content)
+        .child(content);
+
+    rune_kit::root(shell, overlays)
+}
+
+fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    s.toasts.tick(now, tx)
 }
 
 pub fn app_spec() -> AppSpec<AppState> {
@@ -203,17 +343,56 @@ pub fn app_spec() -> AppSpec<AppState> {
                 s.active_page = NavPage::Kasir;
                 s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
             }),
+            ("riwayat", |s| {
+                s.active_page = NavPage::Riwayat;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+            }),
+            ("layanan", |s| {
+                s.active_page = NavPage::Layanan;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+            }),
+            ("stok", |s| {
+                s.active_page = NavPage::Stok;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+            }),
             ("laporan", |s| {
                 s.active_page = NavPage::Laporan;
                 s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
             }),
+            ("pengaturan", |s| {
+                s.active_page = NavPage::Pengaturan;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+            }),
+            ("widget-toast", |s| {
+                s.active_page = NavPage::Kasir;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                s.toasts.seed(
+                    ToastKind::Info,
+                    "Menyinkronkan cadangan lokal",
+                    Some("Basis data SQLite siap dicadangkan.".to_string()),
+                    Some(6.0),
+                );
+                s.toasts.seed(
+                    ToastKind::Success,
+                    "Transaksi berhasil disimpan",
+                    Some("Nota #TRX-20261217-001 dicetak (Rp 24.500).".to_string()),
+                    Some(6.0),
+                );
+            }),
+            ("widget-confirm", |s| {
+                s.active_page = NavPage::Riwayat;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                s.widget_preview = Some(WidgetPreview::ConfirmDialog);
+            }),
+            ("widget-pager", |s| {
+                s.active_page = NavPage::Riwayat;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                s.widget_preview = Some(WidgetPreview::Pager);
+            }),
         ],
-        ..AppSpec::new(
-            "Manajemen Fotocopy",
-            (1160.0, 760.0),
-            AppState::default,
-            view,
-        )
+        poll: Some(poll),
+        on_key: Some(handle_key),
+        ..AppSpec::new("Manajemen Fotocopy", (1160.0, 760.0), AppState::default, view)
     }
 }
 
@@ -224,7 +403,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
+    use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
     #[test]
     fn sidebar_switches_all_pages() {
@@ -232,6 +411,7 @@ mod tests {
             .strict_keys(true);
         rt.frame(0.0);
         assert_eq!(rt.state.active_page, NavPage::Kasir);
+        assert!(rt.find("page-kasir").is_some());
 
         for page in NavPage::ALL {
             let key = format!("nav-{}", page.slug());
@@ -240,6 +420,11 @@ mod tests {
             rt.pointer_up(x, y);
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.active_page, page);
+            let page_key = format!("page-{}", page.slug());
+            assert!(
+                rt.find(&page_key).is_some(),
+                "halaman {page_key} harus ter-render setelah navigasi"
+            );
         }
     }
 
@@ -265,5 +450,57 @@ mod tests {
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.theme_pref, expected);
         }
+    }
+
+    #[test]
+    fn app_spec_keyboard_shortcuts_route_to_kasir_hook() {
+        let mut rt = App::new(app_spec()).headless_runtime((1160.0, 760.0), Env::default());
+        rt.frame(0.0);
+
+        // Pindah ke Riwayat lalu tekan F2 -> kembali ke Kasir
+        rt.update(|s, _| s.active_page = NavPage::Riwayat);
+        rt.frame(0.016);
+        rt.key(KeyEvent {
+            key: Key::Function(2),
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.active_page, NavPage::Kasir);
+
+        // Pindah ke Stok lalu tekan '/' -> kembali ke Kasir
+        rt.update(|s, _| s.active_page = NavPage::Stok);
+        rt.frame(0.016);
+        rt.key(KeyEvent {
+            key: Key::Text("/".to_string()),
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.active_page, NavPage::Kasir);
+
+        // Tekan Ctrl+Enter di Kasir (hook kosong tidak panik)
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::CMD,
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.active_page, NavPage::Kasir);
+    }
+
+    #[test]
+    fn app_spec_toast_appears_and_auto_dismisses() {
+        let mut rt = App::new(app_spec()).headless_runtime((1160.0, 760.0), Env::default());
+        rt.frame(0.0);
+        assert!(rt.state.toasts.is_empty());
+
+        rt.update(|s, tx| {
+            s.toasts
+                .info("Sinkronisasi selesai", Some("Semua data mutakhir.".into()), tx);
+        });
+        rt.frame(0.0);
+        assert!(rt.find("toast-1").is_some());
+
+        rt.frame(6.2);
+        assert!(rt.state.toasts.is_empty());
+        assert!(rt.find("toast-1").is_none());
     }
 }
