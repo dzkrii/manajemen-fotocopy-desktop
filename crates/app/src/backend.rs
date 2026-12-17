@@ -10,12 +10,61 @@ use std::{
 pub struct UiError {
     pub message: String,
     pub retryable: bool,
+    pub detail: Option<String>,
 }
 impl From<String> for UiError {
-    fn from(message: String) -> Self {
+    fn from(detail: String) -> Self {
+        let lower = detail.to_lowercase();
+        let (message, retryable) = if lower.contains("invalid_grant")
+            || lower.contains("401")
+            || lower.contains("unauthorized")
+        {
+            (
+                "Sesi Google berakhir atau akses ditolak. Silakan masuk ulang.",
+                false,
+            )
+        } else if lower.contains("database is locked") || lower.contains("database is busy") {
+            ("Database sedang digunakan. Silakan coba lagi.", true)
+        } else if lower.contains("disk i/o error") {
+            (
+                "Terjadi kesalahan saat membaca atau menulis penyimpanan.",
+                false,
+            )
+        } else if lower.contains("no such table") {
+            (
+                "Struktur database tidak lengkap. Periksa atau pulihkan database Anda.",
+                false,
+            )
+        } else if lower.contains("unique constraint failed") {
+            ("Data sudah ada. Gunakan nilai yang berbeda.", false)
+        } else if lower.contains("foreign key constraint failed") {
+            ("Data terkait tidak ditemukan atau masih digunakan.", false)
+        } else if lower.contains("readonly database") || lower.contains("read-only database") {
+            ("Database hanya dapat dibaca. Periksa izin aksesnya.", false)
+        } else if lower.contains("file is not a database") {
+            ("Berkas yang dipilih bukan database yang valid.", false)
+        } else if [
+            "timeout",
+            "timed out",
+            "error sending request",
+            "dns",
+            "connection",
+            "tls",
+        ]
+        .iter()
+        .any(|pattern| lower.contains(pattern))
+        {
+            (
+                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                true,
+            )
+        } else {
+            (detail.as_str(), false)
+        };
         Self {
-            message,
-            retryable: false,
+            message: message.to_owned(),
+            retryable,
+            detail: Some(detail),
         }
     }
 }
@@ -58,7 +107,8 @@ impl Backend {
     ) -> Result<T> {
         let mut c = self.db.lock().map_err(|_| UiError {
             message: "Database tidak tersedia".into(),
-            retryable: true,
+            retryable: false,
+            detail: None,
         })?;
         f(&mut c).map_err(UiError::from)
     }
@@ -184,4 +234,107 @@ pub fn run_background<S: 'static, T: Send + 'static>(
         let result = job(&backend);
         handle.update_if(move |state, tx| apply(state, tx, result));
     })
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::UiError;
+
+    #[test]
+    fn mengenali_kesalahan_database_dan_jaringan() {
+        let cases = [
+            (
+                "database is locked",
+                "Database sedang digunakan. Silakan coba lagi.",
+                true,
+            ),
+            (
+                "database is busy",
+                "Database sedang digunakan. Silakan coba lagi.",
+                true,
+            ),
+            (
+                "disk I/O error",
+                "Terjadi kesalahan saat membaca atau menulis penyimpanan.",
+                false,
+            ),
+            (
+                "no such table: services",
+                "Struktur database tidak lengkap. Periksa atau pulihkan database Anda.",
+                false,
+            ),
+            (
+                "UNIQUE constraint failed: services.name",
+                "Data sudah ada. Gunakan nilai yang berbeda.",
+                false,
+            ),
+            (
+                "FOREIGN KEY constraint failed",
+                "Data terkait tidak ditemukan atau masih digunakan.",
+                false,
+            ),
+            (
+                "attempt to write a readonly database",
+                "Database hanya dapat dibaca. Periksa izin aksesnya.",
+                false,
+            ),
+            (
+                "file is not a database",
+                "Berkas yang dipilih bukan database yang valid.",
+                false,
+            ),
+            (
+                "timeout",
+                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                true,
+            ),
+            (
+                "error sending request",
+                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                true,
+            ),
+            (
+                "DNS failure",
+                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                true,
+            ),
+            (
+                "connection refused",
+                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                true,
+            ),
+            (
+                "TLS error",
+                "Tidak dapat terhubung ke Google. Periksa koneksi internet Anda.",
+                true,
+            ),
+            (
+                "invalid_grant",
+                "Sesi Google berakhir atau akses ditolak. Silakan masuk ulang.",
+                false,
+            ),
+            (
+                "HTTP 401 connection unauthorized",
+                "Sesi Google berakhir atau akses ditolak. Silakan masuk ulang.",
+                false,
+            ),
+            (
+                "unauthorized",
+                "Sesi Google berakhir atau akses ditolak. Silakan masuk ulang.",
+                false,
+            ),
+            ("Stok tidak cukup", "Stok tidak cukup", false),
+            (
+                "Format tanggal harus YYYY-MM-DD",
+                "Format tanggal harus YYYY-MM-DD",
+                false,
+            ),
+        ];
+        for (input, expected, retryable) in cases {
+            let error = UiError::from(input.to_owned());
+            assert_eq!(error.message, expected, "{input}");
+            assert_eq!(error.retryable, retryable, "{input}");
+            assert_eq!(error.detail.as_deref(), Some(input));
+        }
+    }
 }
