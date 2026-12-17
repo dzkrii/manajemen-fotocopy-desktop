@@ -119,18 +119,24 @@ pub fn run_startup(s: &mut AppState) {
         return;
     }
 
-    let _ = run_job(
-        s,
-        "app.startup",
-        |b| b.startup(),
-        |s, tx, res| match res {
-            Ok(()) => false,
-            Err(err) => {
-                toast_error(s, tx, "Cadangan otomatis startup gagal", &err);
-                true
-            }
-        },
-    );
+    // `BACKUP_LOCK` di core bersifat global per proses (aman di produksi: satu database). Di unit
+    // test banyak aplikasi headless berjalan paralel, sehingga cadangan otomatis saat startup akan
+    // berebut kunci dengan test cadangan lain dan membuatnya gagal acak. Logika `startup()` diuji
+    // terpisah di `tests/backend_startup.rs` (proses sendiri).
+    if !cfg!(test) {
+        let _ = run_job(
+            s,
+            "app.startup",
+            |b| b.startup(),
+            |s, tx, res| match res {
+                Ok(()) => false,
+                Err(err) => {
+                    toast_error(s, tx, "Cadangan otomatis startup gagal", &err);
+                    true
+                }
+            },
+        );
+    }
 
     let _ = run_job(
         s,

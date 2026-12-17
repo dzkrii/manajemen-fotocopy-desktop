@@ -779,12 +779,31 @@ mod tests {
         rfc3339_stamp: &'a str,
     }
 
+    /// Cap waktu di test ditulis sebagai jam dinding WIB. Core menghitung "hari" memakai zona lokal
+    /// host (toko di WIB), jadi agar test tidak bergantung zona mesin/CI, jam dinding WIB itu
+    /// dipetakan ke jam dinding yang sama di zona host. Di host WIB hasilnya identik.
+    fn host_local_stamp(stamp: &str) -> String {
+        use chrono::{DateTime, FixedOffset, Local, TimeZone};
+        let wib = FixedOffset::east_opt(7 * 3600).unwrap();
+        let wall = DateTime::parse_from_rfc3339(stamp)
+            .unwrap()
+            .with_timezone(&wib)
+            .naive_local();
+        Local
+            .from_local_datetime(&wall)
+            .earliest()
+            .unwrap()
+            .to_utc()
+            .to_rfc3339()
+    }
+
     fn seed_tx_at(db_path: &std::path::Path, tx: SeedTx<'_>) {
         let conn = rusqlite::Connection::open(db_path).unwrap();
         let total = tx.qty * tx.unit_price;
+        let stamp = host_local_stamp(tx.rfc3339_stamp);
         conn.execute(
             "INSERT INTO transactions(id,number,total,paid,\"change\",payment_method,status,created_at,updated_at) VALUES(?1,?2,?3,?3,0,?4,?5,?6,?6)",
-            rusqlite::params![tx.id, format!("TRX-{}", tx.id), total, tx.payment_method, tx.status, tx.rfc3339_stamp],
+            rusqlite::params![tx.id, format!("TRX-{}", tx.id), total, tx.payment_method, tx.status, stamp],
         )
         .unwrap();
         conn.execute(
@@ -797,7 +816,7 @@ mod tests {
                 tx.qty,
                 tx.unit_price,
                 total,
-                tx.rfc3339_stamp
+                stamp
             ],
         )
         .unwrap();
