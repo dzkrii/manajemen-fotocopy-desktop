@@ -1,19 +1,28 @@
 //! Halaman persediaan bahan.
 use crate::format::format_qty;
-use crate::pages::{page_header, section_card};
+use crate::pages::{body_style, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
-    EmptyState, Pager, PagerMetrics, danger_button_skin, primary_button_skin,
+    EmptyState, ErrorBanner, Modal, Pager, PagerMetrics, danger_button_skin, primary_button_skin,
     secondary_button_skin,
 };
 use crate::{AppState, app_ctx, backend::UiError, icons};
-use fotocopy_core::stock::StockItem;
-use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row, text};
+use fotocopy_core::stock::{StockItem, StockItemInput};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, Cell, ControlSize, Kit, SortDir, Table, TableColumn, TableState, TableStyle, TextInput,
+    Button, Cell, ControlSize, Field, Kit, SortDir, Table, TableColumn, TableState, TableStyle,
+    TextInput,
 };
 
 const STOCK_PAGE_SIZE: usize = 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemInvalidField {
+    Name,
+    Unit,
+    Qty,
+    MinQty,
+}
 
 #[derive(Default)]
 pub struct StokState {
@@ -26,6 +35,61 @@ pub struct StokState {
     pub sort: Option<(String, SortDir)>,
     pub table: TableState,
     pub active_item_id: Option<String>,
+
+    // Modal tambah / ubah bahan
+    pub item_modal_open: bool,
+    pub editing_id: Option<String>,
+    pub item_name: TextEdit,
+    pub item_unit: TextEdit,
+    pub item_qty: TextEdit,
+    pub item_min_qty: TextEdit,
+    pub item_initial_snapshot: (String, String, String, String),
+    pub item_form_error: Option<String>,
+    pub item_invalid_field: Option<ItemInvalidField>,
+    pub item_saving: bool,
+}
+
+impl StokState {
+    fn is_item_dirty(&self) -> bool {
+        self.item_modal_open
+            && (
+                self.item_name.text.as_str(),
+                self.item_unit.text.as_str(),
+                self.item_qty.text.as_str(),
+                self.item_min_qty.text.as_str(),
+            ) != (
+                self.item_initial_snapshot.0.as_str(),
+                self.item_initial_snapshot.1.as_str(),
+                self.item_initial_snapshot.2.as_str(),
+                self.item_initial_snapshot.3.as_str(),
+            )
+    }
+}
+
+fn format_plain_number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".to_string();
+    }
+    let rounded = value.round();
+    if (value - rounded).abs() < 1e-9 {
+        let normalized = if rounded == 0.0 { 0.0 } else { rounded };
+        return format!("{normalized:.0}");
+    }
+    let s = format!("{value:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn parse_number(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = if trimmed.contains(',') && !trimmed.contains('.') {
+        trimmed.replace(',', ".")
+    } else {
+        trimmed.to_string()
+    };
+    normalized.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
@@ -96,10 +160,308 @@ fn paged(s: &StokState) -> Vec<&StockItem> {
 
 pub fn open_create_item(s: &mut AppState) {
     s.stok.active_item_id = None;
+    s.stok.editing_id = None;
+    s.stok.item_name = TextEdit::new("");
+    s.stok.item_unit = TextEdit::new("lembar");
+    s.stok.item_qty = TextEdit::new("0");
+    s.stok.item_min_qty = TextEdit::new("50");
+    s.stok.item_initial_snapshot = (
+        String::new(),
+        "lembar".to_string(),
+        "0".to_string(),
+        "50".to_string(),
+    );
+    s.stok.item_form_error = None;
+    s.stok.item_invalid_field = None;
+    s.stok.item_saving = false;
+    s.stok.item_modal_open = true;
 }
 
 pub fn open_edit_item(s: &mut AppState, item: &StockItem) {
     s.stok.active_item_id = Some(item.id.clone());
+    s.stok.editing_id = Some(item.id.clone());
+    let qty_s = format_plain_number(item.qty);
+    let min_s = format_plain_number(item.min_qty);
+    s.stok.item_name = TextEdit::new(&item.name);
+    s.stok.item_unit = TextEdit::new(&item.unit);
+    s.stok.item_qty = TextEdit::new(&qty_s);
+    s.stok.item_min_qty = TextEdit::new(&min_s);
+    s.stok.item_initial_snapshot = (item.name.clone(), item.unit.clone(), qty_s, min_s);
+    s.stok.item_form_error = None;
+    s.stok.item_invalid_field = None;
+    s.stok.item_saving = false;
+    s.stok.item_modal_open = true;
+}
+
+pub fn save_item(s: &mut AppState, tx: &mut Tx) {
+    if s.stok.item_saving {
+        return;
+    }
+    s.stok.item_form_error = None;
+    s.stok.item_invalid_field = None;
+
+    let name = s.stok.item_name.text.trim().to_string();
+    if name.is_empty() {
+        s.stok.item_form_error = Some("Isi nama barang terlebih dahulu.".to_string());
+        s.stok.item_invalid_field = Some(ItemInvalidField::Name);
+        tx.focus("stok-item-name", true);
+        return;
+    }
+
+    let unit = s.stok.item_unit.text.trim().to_string();
+    if unit.is_empty() {
+        s.stok.item_form_error = Some("Isi satuan barang terlebih dahulu.".to_string());
+        s.stok.item_invalid_field = Some(ItemInvalidField::Unit);
+        tx.focus("stok-item-unit", true);
+        return;
+    }
+
+    let is_edit = s.stok.editing_id.is_some();
+    let qty = if is_edit {
+        parse_number(&s.stok.item_qty.text).unwrap_or(0.0)
+    } else {
+        match parse_number(&s.stok.item_qty.text) {
+            Some(v) if v >= 0.0 => v,
+            _ => {
+                s.stok.item_form_error = Some("Jumlah stok awal harus 0 atau lebih.".to_string());
+                s.stok.item_invalid_field = Some(ItemInvalidField::Qty);
+                tx.focus("stok-item-qty", true);
+                return;
+            }
+        }
+    };
+
+    let min_qty = match parse_number(&s.stok.item_min_qty.text) {
+        Some(v) if v >= 0.0 => v,
+        _ => {
+            s.stok.item_form_error = Some("Batas minimum harus 0 atau lebih.".to_string());
+            s.stok.item_invalid_field = Some(ItemInvalidField::MinQty);
+            tx.focus("stok-item-min-qty", true);
+            return;
+        }
+    };
+
+    s.stok.item_saving = true;
+    let input = StockItemInput {
+        id: s.stok.editing_id.clone(),
+        name,
+        unit,
+        qty,
+        min_qty,
+    };
+
+    let started = app_ctx::run_job(
+        s,
+        "stok.save",
+        move |b| b.stock_save(input),
+        move |s, tx, res| {
+            s.stok.item_saving = false;
+            match res {
+                Ok(saved) => {
+                    s.toasts.success(
+                        if is_edit {
+                            "Item stok diperbarui"
+                        } else {
+                            "Item stok ditambahkan"
+                        },
+                        Some(saved.name),
+                        tx,
+                    );
+                    s.stok.item_modal_open = false;
+                    load(s);
+                }
+                Err(err) => {
+                    s.stok.item_form_error = Some(err.message.clone());
+                    app_ctx::toast_error(s, tx, "Gagal menyimpan item stok", &err);
+                }
+            }
+            true
+        },
+    );
+    if !started {
+        s.stok.item_saving = false;
+    }
+}
+
+fn render_item_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
+    let state = &s.stok;
+    let is_edit = state.editing_id.is_some();
+    let saving = state.item_saving;
+    let title = if is_edit {
+        "Ubah item stok"
+    } else {
+        "Tambah item stok"
+    };
+
+    let name_field = Field::new()
+        .label("Nama barang")
+        .control(
+            TextInput::new(&state.item_name)
+                .label("Nama barang")
+                .placeholder("Contoh: Kertas HVS A4 70gr")
+                .width(None)
+                .invalid(state.item_invalid_field == Some(ItemInvalidField::Name))
+                .disabled(saving)
+                .on_edit(|s: &mut AppState| &mut s.stok.item_name)
+                .on_change(|s: &mut AppState, _| {
+                    if s.stok.item_invalid_field == Some(ItemInvalidField::Name) {
+                        s.stok.item_invalid_field = None;
+                    }
+                    s.stok.item_form_error = None;
+                })
+                .on_submit(|s: &mut AppState, tx: &mut Tx| save_item(s, tx))
+                .build(k)
+                .key("stok-item-name"),
+        )
+        .build(k);
+
+    let unit_field = Field::new()
+        .label("Satuan")
+        .control(
+            TextInput::new(&state.item_unit)
+                .label("Satuan")
+                .placeholder("Contoh: lembar, botol, pcs, roll")
+                .width(None)
+                .invalid(state.item_invalid_field == Some(ItemInvalidField::Unit))
+                .disabled(saving)
+                .on_edit(|s: &mut AppState| &mut s.stok.item_unit)
+                .on_change(|s: &mut AppState, _| {
+                    if s.stok.item_invalid_field == Some(ItemInvalidField::Unit) {
+                        s.stok.item_invalid_field = None;
+                    }
+                    s.stok.item_form_error = None;
+                })
+                .on_submit(|s: &mut AppState, tx: &mut Tx| save_item(s, tx))
+                .build(k)
+                .key("stok-item-unit"),
+        )
+        .build(k);
+
+    let qty_label = if is_edit {
+        "Stok saat ini"
+    } else {
+        "Stok awal"
+    };
+    let qty_field = Field::new()
+        .label(qty_label)
+        .control(
+            TextInput::new(&state.item_qty)
+                .label(qty_label)
+                .placeholder("0")
+                .width(None)
+                .invalid(state.item_invalid_field == Some(ItemInvalidField::Qty))
+                .disabled(is_edit || saving)
+                .on_edit(|s: &mut AppState| &mut s.stok.item_qty)
+                .on_change(|s: &mut AppState, _| {
+                    if s.stok.item_invalid_field == Some(ItemInvalidField::Qty) {
+                        s.stok.item_invalid_field = None;
+                    }
+                    s.stok.item_form_error = None;
+                })
+                .on_submit(|s: &mut AppState, tx: &mut Tx| save_item(s, tx))
+                .build(k)
+                .key("stok-item-qty"),
+        )
+        .build(k);
+
+    let min_qty_field = Field::new()
+        .label("Batas minimum")
+        .control(
+            TextInput::new(&state.item_min_qty)
+                .label("Batas minimum")
+                .placeholder("50")
+                .width(None)
+                .invalid(state.item_invalid_field == Some(ItemInvalidField::MinQty))
+                .disabled(saving)
+                .on_edit(|s: &mut AppState| &mut s.stok.item_min_qty)
+                .on_change(|s: &mut AppState, _| {
+                    if s.stok.item_invalid_field == Some(ItemInvalidField::MinQty) {
+                        s.stok.item_invalid_field = None;
+                    }
+                    s.stok.item_form_error = None;
+                })
+                .on_submit(|s: &mut AppState, tx: &mut Tx| save_item(s, tx))
+                .build(k)
+                .key("stok-item-min-qty"),
+        )
+        .build(k);
+
+    let mut body = col()
+        .w_full()
+        .gap(14.0)
+        .child(name_field)
+        .child(unit_field)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .child(col().grow(1.0).min_w(0.0).child(qty_field))
+                .child(col().grow(1.0).min_w(0.0).child(min_qty_field)),
+        );
+
+    if is_edit {
+        body = body.child(
+            el()
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .radius(6.0)
+                .fill(t.bg_subtle)
+                .border(1.0, t.border)
+                .child(
+                    text("Perubahan jumlah stok item yang sudah ada dilakukan melalui tombol Masuk atau Koreksi.")
+                        .font(body_style(12.0, 500.0))
+                        .color(t.text_secondary)
+                        .wrap(),
+                ),
+        );
+    }
+
+    if let Some(err_msg) = &state.item_form_error {
+        body = body.child(
+            ErrorBanner::new(err_msg)
+                .key("stok-item-form-error")
+                .build(t, k),
+        );
+    }
+
+    let footer = row()
+        .gap(8.0)
+        .items_center()
+        .child(
+            Button::new("Batal")
+                .skin(secondary_button_skin(t, k))
+                .disabled(saving)
+                .on_press(|s: &mut AppState, _: &mut Tx| {
+                    if !s.stok.item_saving {
+                        s.stok.item_modal_open = false;
+                    }
+                })
+                .build(k)
+                .key("stok-item-cancel-btn"),
+        )
+        .child(
+            Button::new(if saving { "Menyimpan…" } else { "Simpan" })
+                .skin(primary_button_skin(t, k))
+                .disabled(saving)
+                .on_press(|s: &mut AppState, tx: &mut Tx| save_item(s, tx))
+                .build(k)
+                .key("stok-item-save-btn"),
+        );
+
+    Modal::new("stok-item-modal", title)
+        .open(state.item_modal_open)
+        .width(620.0)
+        .close_disabled(saving)
+        .close_on_backdrop(!saving && !state.is_item_dirty())
+        .on_close(|s: &mut AppState| {
+            if !s.stok.item_saving {
+                s.stok.item_modal_open = false;
+            }
+        })
+        .child(body)
+        .footer(footer)
+        .build(k, overlays);
 }
 
 pub fn open_move(s: &mut AppState, item: &StockItem) {
@@ -165,8 +527,9 @@ pub fn view(
     _cx: &mut Cx<AppState>,
     t: &ThemeTokens,
     k: &Kit,
-    _overlays: &mut Vec<El>,
+    overlays: &mut Vec<El>,
 ) -> El {
+    render_item_modal(s, t, k, overlays);
     let state = &s.stok;
     let mut card = section_card(t, k);
     let low = state.items.iter().filter(|item| item.is_low).count();
