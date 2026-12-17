@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use std::{path::PathBuf, sync::Mutex};
 
 pub mod db;
+pub mod services;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
