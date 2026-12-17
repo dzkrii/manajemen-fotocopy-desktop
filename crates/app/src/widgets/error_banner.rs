@@ -134,3 +134,56 @@ impl ErrorBanner {
         el
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{ThemeId, theme_tokens};
+    use rune::{Cx, Env, Runtime, col};
+
+    #[test]
+    fn headless_error_banner_invokes_retry_in_both_variants() {
+        struct State {
+            retries: usize,
+            variant: ErrorBannerVariant,
+        }
+
+        fn view(s: &State, _: &mut Cx<State>) -> El {
+            let t = theme_tokens(ThemeId::Terang);
+            let k = t.to_kit();
+            col().w(640.0).padding(16.0).child(
+                ErrorBanner::new("Gagal membaca basis data lokal.")
+                    .key("err")
+                    .variant(s.variant)
+                    .on_retry(|st: &mut State| st.retries += 1)
+                    .build(&t, &k),
+            )
+        }
+
+        let mut rt = Runtime::new(
+            State {
+                retries: 0,
+                variant: ErrorBannerVariant::Inline,
+            },
+            view,
+            (640.0, 260.0),
+            Env::default(),
+        )
+        .strict_keys(true);
+        rt.frame(0.0);
+
+        let (rx, ry) = rt.find("err-retry").expect("tombol coba lagi inline");
+        rt.pointer_down(rx, ry);
+        rt.pointer_up(rx, ry);
+        rt.frame(0.016);
+        assert_eq!(rt.state.retries, 1);
+
+        rt.update(|s, _| s.variant = ErrorBannerVariant::Empty);
+        rt.frame(0.016);
+        let (rx, ry) = rt.find("err-retry").expect("tombol coba lagi empty");
+        rt.pointer_down(rx, ry);
+        rt.pointer_up(rx, ry);
+        rt.frame(0.016);
+        assert_eq!(rt.state.retries, 2);
+    }
+}

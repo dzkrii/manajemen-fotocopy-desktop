@@ -221,3 +221,150 @@ impl ConfirmDialog {
         modal.build(k, overlays);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{ThemeId, theme_tokens};
+    use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime, col};
+
+    struct ConfirmTestState {
+        open: bool,
+        busy: bool,
+        with_reason: bool,
+        reason: TextEdit,
+        confirmed: usize,
+        cancelled: usize,
+    }
+
+    impl Default for ConfirmTestState {
+        fn default() -> Self {
+            Self {
+                open: true,
+                busy: false,
+                with_reason: false,
+                reason: TextEdit::new(""),
+                confirmed: 0,
+                cancelled: 0,
+            }
+        }
+    }
+
+    fn view(s: &ConfirmTestState, _: &mut Cx<ConfirmTestState>) -> El {
+        let t = theme_tokens(ThemeId::Terang);
+        let k = t.to_kit();
+        let mut overlays = Vec::new();
+        let mut dlg = ConfirmDialog::new(
+            "dlg",
+            "Hapus layanan ini?",
+            "Layanan yang dihapus tidak dapat dipakai di transaksi baru.",
+        )
+        .open(s.open)
+        .danger(true)
+        .busy(s.busy)
+        .confirm_label("Hapus")
+        .cancel_label("Batal")
+        .on_confirm(|st: &mut ConfirmTestState| {
+            st.confirmed += 1;
+            st.open = false;
+        })
+        .on_cancel(|st: &mut ConfirmTestState| {
+            st.cancelled += 1;
+            st.open = false;
+        });
+
+        if s.with_reason {
+            dlg = dlg.with_reason(&s.reason, |st: &mut ConfirmTestState| &mut st.reason);
+        }
+        dlg.build(&t, &k, &mut overlays);
+        rune_kit::root(col().w_full().h_full(), overlays)
+    }
+
+    #[test]
+    fn headless_confirm_dialog_invokes_confirm_cancel_escape_and_respects_busy() {
+        let mut rt = Runtime::new(
+            ConfirmTestState::default(),
+            view,
+            (800.0, 600.0),
+            Env::default(),
+        )
+        .strict_keys(true);
+        rt.frame(0.0);
+
+        // Klik Konfirmasi -> memanggil on_confirm dan menutup dialog
+        let (cx, cy) = rt.find("dlg-confirm").expect("tombol konfirmasi");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(0.016);
+        assert_eq!(rt.state.confirmed, 1);
+        assert!(!rt.state.open);
+        assert!(rt.find("dlg-confirm").is_none());
+
+        // Buka lagi lalu klik Batal -> memanggil on_cancel
+        rt.update(|s, _| s.open = true);
+        rt.frame(0.016);
+        let (bx, by) = rt.find("dlg-cancel").expect("tombol batal");
+        rt.pointer_down(bx, by);
+        rt.pointer_up(bx, by);
+        rt.frame(0.016);
+        assert_eq!(rt.state.cancelled, 1);
+        assert!(!rt.state.open);
+
+        // Buka lagi lalu tekan Escape -> memanggil on_cancel
+        rt.update(|s, _| s.open = true);
+        rt.frame(0.016);
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.cancelled, 2);
+        assert!(!rt.state.open);
+
+        // Saat busy = true, tombol konfirmasi/batal dan Escape tidak memanggil callback
+        rt.update(|s, _| {
+            s.open = true;
+            s.busy = true;
+        });
+        rt.frame(0.016);
+        let (cx, cy) = rt.find("dlg-confirm").expect("tombol konfirmasi saat busy");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.confirmed, 1);
+        assert_eq!(rt.state.cancelled, 2);
+        assert!(rt.state.open);
+    }
+
+    #[test]
+    fn headless_confirm_dialog_with_reason_captures_input() {
+        let mut rt = Runtime::new(
+            ConfirmTestState {
+                with_reason: true,
+                ..Default::default()
+            },
+            view,
+            (800.0, 600.0),
+            Env::default(),
+        )
+        .strict_keys(true);
+        rt.frame(0.0);
+
+        let (rx, ry) = rt.find("dlg-reason").expect("input alasan");
+        rt.pointer_down(rx, ry);
+        rt.pointer_up(rx, ry);
+        rt.frame(0.016);
+        for ch in "Salah cetak".chars() {
+            rt.key(KeyEvent {
+                key: Key::Text(ch.to_string()),
+                mods: Mods::default(),
+            });
+        }
+        rt.frame(0.016);
+        assert_eq!(rt.state.reason.text, "Salah cetak");
+    }
+}

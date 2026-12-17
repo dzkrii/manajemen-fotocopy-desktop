@@ -92,3 +92,46 @@ impl EmptyState {
         root
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{ThemeId, theme_tokens};
+    use crate::widgets::primary_button_skin;
+    use rune::{Cx, Env, Runtime, col};
+    use rune_kit::Button;
+
+    #[test]
+    fn headless_empty_state_renders_copy_and_action() {
+        struct State {
+            clicked: usize,
+        }
+
+        fn view(_: &State, _: &mut Cx<State>) -> El {
+            let t = theme_tokens(ThemeId::Terang);
+            let k = t.to_kit();
+            let action = Button::new("Tambah Layanan")
+                .skin(primary_button_skin(&t, &k))
+                .on_press(|s: &mut State| s.clicked += 1)
+                .build(&k)
+                .key("empty-act");
+            col().w(600.0).padding(16.0).child(
+                EmptyState::new("Belum ada layanan")
+                    .key("empty")
+                    .description("Tambahkan layanan pertama untuk memulai transaksi.")
+                    .action(action)
+                    .build(&t),
+            )
+        }
+
+        let mut rt = Runtime::new(State { clicked: 0 }, view, (600.0, 300.0), Env::default())
+            .strict_keys(true);
+        rt.frame(0.0);
+        assert!(rt.find("empty").is_some());
+        let (ax, ay) = rt.find("empty-act").expect("tombol aksi empty state");
+        rt.pointer_down(ax, ay);
+        rt.pointer_up(ax, ay);
+        rt.frame(0.016);
+        assert_eq!(rt.state.clicked, 1);
+    }
+}

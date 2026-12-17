@@ -266,3 +266,91 @@ pub fn view<S: 'static>(
 
     overlays.push(region.build(k));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{ThemeId, theme_tokens};
+    use rune::{App, AppSpec, Cx, Env, col};
+
+    #[derive(Default)]
+    struct ToastTestState {
+        toasts: ToastQueue,
+    }
+
+    fn test_view(s: &ToastTestState, _: &mut Cx<ToastTestState>) -> El {
+        let t = theme_tokens(ThemeId::Terang);
+        let k = t.to_kit();
+        let mut overlays = Vec::new();
+        view(
+            &s.toasts,
+            &t,
+            &k,
+            &mut overlays,
+            |st: &mut ToastTestState| &mut st.toasts,
+        );
+        rune_kit::root(col().w_full().h_full(), overlays)
+    }
+
+    fn test_poll(s: &mut ToastTestState, now: f64, tx: &mut Tx) -> bool {
+        s.toasts.tick(now, tx)
+    }
+
+    fn test_spec() -> AppSpec<ToastTestState> {
+        AppSpec {
+            poll: Some(test_poll),
+            ..AppSpec::new("ToastTest", (800.0, 600.0), ToastTestState::default, test_view)
+        }
+    }
+
+    #[test]
+    fn headless_toast_appears_and_auto_dismisses_after_duration() {
+        let mut rt = App::new(test_spec()).headless_runtime((800.0, 600.0), Env::default());
+        rt.frame(0.0);
+        assert!(rt.state.toasts.is_empty());
+
+        rt.update(|s, tx| {
+            s.toasts
+                .success("Berhasil disimpan", Some("Data layanan diperbarui.".into()), tx);
+        });
+        rt.frame(0.0);
+        assert_eq!(rt.state.toasts.entries().len(), 1);
+        assert!(rt.find("toast-1").is_some());
+
+        // Sebelum 6 detik, toast masih tampil
+        rt.frame(5.0);
+        assert_eq!(rt.state.toasts.entries().len(), 1);
+        assert!(rt.find("toast-1").is_some());
+
+        // Lewat 6 detik, toast hilang otomatis
+        rt.frame(1.5);
+        assert!(rt.state.toasts.is_empty());
+        assert!(rt.find("toast-1").is_none());
+    }
+
+    #[test]
+    fn headless_error_toast_persists_until_close_button_clicked() {
+        let mut rt = App::new(test_spec()).headless_runtime((800.0, 600.0), Env::default());
+        rt.frame(0.0);
+
+        rt.update(|s, tx| {
+            s.toasts
+                .error("Gagal menyimpan", Some("Basis data terkunci.".into()), tx);
+        });
+        rt.frame(0.0);
+        assert!(rt.find("toast-1").is_some());
+
+        // Toast error tetap ada meski waktu lewat > 6 detik
+        rt.frame(12.0);
+        assert_eq!(rt.state.toasts.entries().len(), 1);
+        assert!(rt.find("toast-1").is_some());
+
+        // Klik tombol tutup pada toast
+        let (cx, cy) = rt.find("close").expect("tombol tutup toast");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(0.016);
+        assert!(rt.state.toasts.is_empty());
+        assert!(rt.find("toast-1").is_none());
+    }
+}

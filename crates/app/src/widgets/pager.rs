@@ -173,3 +173,109 @@ impl Pager {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{ThemeId, theme_tokens};
+    use rune::{Cx, Env, Runtime, col};
+
+    #[test]
+    fn pager_metrics_compute_bounds_and_slices_correctly() {
+        let empty = PagerMetrics::compute(1, 0, 10);
+        assert_eq!(empty.total_pages, 1);
+        assert_eq!(empty.page, 1);
+        assert_eq!(empty.start, 0);
+        assert_eq!(empty.end, 0);
+        assert_eq!(empty.range(), 0..0);
+
+        let single = PagerMetrics::compute(3, 10, 10);
+        assert_eq!(single.total_pages, 1);
+        assert_eq!(single.page, 1);
+        assert_eq!(single.start, 1);
+        assert_eq!(single.end, 10);
+
+        let middle = PagerMetrics::compute(2, 25, 10);
+        assert_eq!(middle.total_pages, 3);
+        assert_eq!(middle.page, 2);
+        assert_eq!(middle.start, 11);
+        assert_eq!(middle.end, 20);
+        assert_eq!(middle.range(), 10..20);
+
+        let last = PagerMetrics::compute(99, 25, 10);
+        assert_eq!(last.total_pages, 3);
+        assert_eq!(last.page, 3);
+        assert_eq!(last.start, 21);
+        assert_eq!(last.end, 25);
+
+        let data: Vec<usize> = (1..=25).collect();
+        assert_eq!(middle.slice(&data), &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+        assert_eq!(last.slice(&data), &[21, 22, 23, 24, 25]);
+    }
+
+    #[test]
+    fn headless_pager_navigates_pages_and_hides_on_single_page() {
+        struct PagerTestState {
+            page: usize,
+            total: usize,
+        }
+
+        fn view(s: &PagerTestState, _: &mut Cx<PagerTestState>) -> El {
+            let t = theme_tokens(ThemeId::Terang);
+            let k = t.to_kit();
+            let pager = Pager::new("pg", s.page, s.total, 10, "layanan")
+                .on_page(|st: &mut PagerTestState, next_page, _| st.page = next_page)
+                .build(&t, &k);
+            col().w(640.0).padding(16.0).children(pager)
+        }
+
+        let mut rt = Runtime::new(
+            PagerTestState { page: 1, total: 25 },
+            view,
+            (640.0, 200.0),
+            Env::default(),
+        )
+        .strict_keys(true);
+        rt.frame(0.0);
+
+        assert!(rt.find("pg").is_some());
+        let a11y_text = rt.accessibility_json().to_string();
+        assert!(a11y_text.contains("Menampilkan 1–10 dari 25"));
+        assert!(a11y_text.contains("1 / 3"));
+
+        // Klik Berikutnya -> halaman 2
+        let (nx, ny) = rt.find("pg-next").expect("tombol Berikutnya");
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(0.016);
+        assert_eq!(rt.state.page, 2);
+        assert!(rt.accessibility_json().to_string().contains("Menampilkan 11–20 dari 25"));
+
+        // Klik Berikutnya -> halaman 3 (terakhir)
+        let (nx, ny) = rt.find("pg-next").expect("tombol Berikutnya");
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(0.016);
+        assert_eq!(rt.state.page, 3);
+        assert!(rt.accessibility_json().to_string().contains("Menampilkan 21–25 dari 25"));
+
+        // Klik Berikutnya saat di halaman terakhir tidak menambah halaman
+        let (nx, ny) = rt.find("pg-next").expect("tombol Berikutnya");
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(0.016);
+        assert_eq!(rt.state.page, 3);
+
+        // Klik Sebelumnya -> halaman 2
+        let (px, py) = rt.find("pg-prev").expect("tombol Sebelumnya");
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(0.016);
+        assert_eq!(rt.state.page, 2);
+
+        // Saat total <= page_size, pager tidak dirender
+        rt.update(|s, _| s.total = 8);
+        rt.frame(0.016);
+        assert!(rt.find("pg").is_none());
+    }
+}

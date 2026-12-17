@@ -400,7 +400,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
+    use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
     #[test]
     fn sidebar_switches_all_pages() {
@@ -408,6 +408,7 @@ mod tests {
             .strict_keys(true);
         rt.frame(0.0);
         assert_eq!(rt.state.active_page, NavPage::Kasir);
+        assert!(rt.find("page-kasir").is_some());
 
         for page in NavPage::ALL {
             let key = format!("nav-{}", page.slug());
@@ -416,6 +417,11 @@ mod tests {
             rt.pointer_up(x, y);
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.active_page, page);
+            let page_key = format!("page-{}", page.slug());
+            assert!(
+                rt.find(&page_key).is_some(),
+                "halaman {page_key} harus ter-render setelah navigasi"
+            );
         }
     }
 
@@ -441,5 +447,57 @@ mod tests {
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.theme_pref, expected);
         }
+    }
+
+    #[test]
+    fn app_spec_keyboard_shortcuts_route_to_kasir_hook() {
+        let mut rt = App::new(app_spec()).headless_runtime((1160.0, 760.0), Env::default());
+        rt.frame(0.0);
+
+        // Pindah ke Riwayat lalu tekan F2 -> kembali ke Kasir
+        rt.update(|s, _| s.active_page = NavPage::Riwayat);
+        rt.frame(0.016);
+        rt.key(KeyEvent {
+            key: Key::Function(2),
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.active_page, NavPage::Kasir);
+
+        // Pindah ke Stok lalu tekan '/' -> kembali ke Kasir
+        rt.update(|s, _| s.active_page = NavPage::Stok);
+        rt.frame(0.016);
+        rt.key(KeyEvent {
+            key: Key::Text("/".to_string()),
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.active_page, NavPage::Kasir);
+
+        // Tekan Ctrl+Enter di Kasir (hook kosong tidak panik)
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::CMD,
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.active_page, NavPage::Kasir);
+    }
+
+    #[test]
+    fn app_spec_toast_appears_and_auto_dismisses() {
+        let mut rt = App::new(app_spec()).headless_runtime((1160.0, 760.0), Env::default());
+        rt.frame(0.0);
+        assert!(rt.state.toasts.is_empty());
+
+        rt.update(|s, tx| {
+            s.toasts
+                .info("Sinkronisasi selesai", Some("Semua data mutakhir.".into()), tx);
+        });
+        rt.frame(0.0);
+        assert!(rt.find("toast-1").is_some());
+
+        rt.frame(6.2);
+        assert!(rt.state.toasts.is_empty());
+        assert!(rt.find("toast-1").is_none());
     }
 }
