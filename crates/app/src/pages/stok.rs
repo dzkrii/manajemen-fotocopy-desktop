@@ -1,5 +1,5 @@
 //! Halaman persediaan bahan.
-use crate::format::format_qty;
+use crate::format::{StockMovementType, format_date_time, format_qty, movement_type_label};
 use crate::pages::{body_style, info_row, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
@@ -7,7 +7,7 @@ use crate::widgets::{
     secondary_button_skin,
 };
 use crate::{AppState, app_ctx, backend::UiError, icons};
-use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput};
+use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput, StockMovement};
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     Button, Cell, ControlSize, Field, Kit, SegmentedControl, SortDir, Table, TableColumn,
@@ -15,6 +15,8 @@ use rune_kit::{
 };
 
 const STOCK_PAGE_SIZE: usize = 20;
+const MOVEMENTS_PAGE_SIZE: usize = 10;
+const MOVEMENTS_FETCH_LIMIT: i64 = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemInvalidField {
@@ -92,6 +94,15 @@ pub struct StokState {
     pub move_error: Option<String>,
     pub move_invalid_qty: bool,
     pub move_saving: bool,
+
+    // Modal riwayat mutasi per bahan
+    pub history_modal_open: bool,
+    pub history_target: Option<StockItem>,
+    pub history_movements: Vec<StockMovement>,
+    pub history_loading: bool,
+    pub history_error: Option<UiError>,
+    pub history_page: usize,
+    pub history_table: TableState,
 }
 
 impl StokState {
@@ -826,8 +837,223 @@ fn render_move_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
         .build(k, overlays);
 }
 
+fn history_paged(s: &StokState) -> Vec<&StockMovement> {
+    let m = PagerMetrics::compute(s.history_page, s.history_movements.len(), MOVEMENTS_PAGE_SIZE);
+    m.slice(&s.history_movements).iter().collect()
+}
+
+pub fn load_history(s: &mut AppState) {
+    let Some(target) = s.stok.history_target.clone() else {
+        return;
+    };
+    if s.backend.is_none() {
+        return;
+    }
+    s.stok.history_loading = true;
+    s.stok.history_error = None;
+    let item_id = target.id;
+    let started = app_ctx::run_job(
+        s,
+        "stok.movements",
+        move |b| b.stock_movements_list(Some(item_id), Some(MOVEMENTS_FETCH_LIMIT)),
+        |s, tx, res| {
+            s.stok.history_loading = false;
+            match res {
+                Ok(list) => {
+                    s.stok.history_movements = list;
+                    s.stok.history_page = 1;
+                }
+                Err(err) => {
+                    app_ctx::toast_error(s, tx, "Gagal memuat riwayat stok", &err);
+                    s.stok.history_error = Some(err);
+                }
+            }
+            true
+        },
+    );
+    if !started {
+        s.stok.history_loading = false;
+    }
+}
+
 pub fn open_history(s: &mut AppState, item: &StockItem) {
     s.stok.active_item_id = Some(item.id.clone());
+    s.stok.history_target = Some(item.clone());
+    s.stok.history_movements.clear();
+    s.stok.history_error = None;
+    s.stok.history_page = 1;
+    s.stok.history_modal_open = true;
+    load_history(s);
+}
+
+fn format_movement_qty(mov: &StockMovement, unit: &str) -> String {
+    let abs_or_signed = match mov.r#type.as_str() {
+        "in" => format!("+{}", format_qty(Some(mov.qty), 3)),
+        "out" => format!("-{}", format_qty(Some(mov.qty), 3)),
+        _ if mov.qty > 0.0 => format!("+{}", format_qty(Some(mov.qty), 3)),
+        _ => format_qty(Some(mov.qty), 3),
+    };
+    if unit.is_empty() {
+        abs_or_signed
+    } else {
+        format!("{abs_or_signed} {unit}")
+    }
+}
+
+fn render_history_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
+    let state = &s.stok;
+    let title = match &state.history_target {
+        Some(target) => format!("Riwayat mutasi: {}", target.name),
+        None => "Riwayat mutasi stok".to_string(),
+    };
+
+    let mut body = col().w_full().gap(14.0);
+    if let Some(target) = &state.history_target {
+        let summary_row = row()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap(12.0)
+            .child(
+                text(if state.history_movements.is_empty() {
+                    "Catatan masuk, keluar transaksi, dan koreksi stok.".to_string()
+                } else {
+                    format!(
+                        "Menampilkan {} pergerakan stok (masuk, keluar, dan koreksi).",
+                        state.history_movements.len()
+                    )
+                })
+                .font(body_style(13.0, 400.0))
+                .color(t.text_secondary)
+                .wrap(),
+            )
+            .child(
+                el()
+                    .px(10.0)
+                    .py(6.0)
+                    .radius(6.0)
+                    .fill(t.bg_subtle)
+                    .border(1.0, t.border)
+                    .child(
+                        text(format!(
+                            "Stok: {} {}",
+                            format_qty(Some(target.qty), 3),
+                            target.unit
+                        ))
+                        .font(body_style(12.5, 600.0))
+                        .color(t.text_primary),
+                    ),
+            );
+        body = body.child(summary_row);
+
+        if state.history_loading {
+            body = body.child(
+                el()
+                    .key("stok-history-loading")
+                    .w_full()
+                    .padding(24.0)
+                    .center()
+                    .radius(8.0)
+                    .fill(t.bg_subtle)
+                    .border(1.0, t.border)
+                    .child(
+                        text("Memuat riwayat pergerakan…")
+                            .font(body_style(13.0, 500.0))
+                            .color(t.text_secondary),
+                    ),
+            );
+        } else if let Some(err) = &state.history_error {
+            body = body.child(
+                app_ctx::error_banner("stok-history-error", "Gagal memuat riwayat pergerakan.", err)
+                    .on_retry(|s: &mut AppState| load_history(s))
+                    .build(t, k),
+            );
+        } else if state.history_movements.is_empty() {
+            body = body.child(
+                EmptyState::new(format!("Belum ada pergerakan untuk \"{}\"", target.name))
+                    .key("stok-history-empty")
+                    .description("Barang ini belum memiliki catatan masuk, keluar, atau koreksi stok.")
+                    .build(t),
+            );
+        } else {
+            let m = PagerMetrics::compute(
+                state.history_page,
+                state.history_movements.len(),
+                MOVEMENTS_PAGE_SIZE,
+            );
+            let visible_len = m.slice(&state.history_movements).len();
+            let row_height = 28.0;
+            let header_height = 30.0;
+            let tokens = *t;
+            let unit = target.unit.clone();
+            let table = Table::new(
+                |s: &AppState| &s.stok.history_table,
+                |s: &mut AppState| &mut s.stok.history_table,
+                |s: &AppState| history_paged(&s.stok).len(),
+                |s: &AppState, i| std::borrow::Cow::Owned(history_paged(&s.stok)[i].id.clone()),
+            )
+            .key("stok-history-table")
+            .name("Tabel riwayat pergerakan stok")
+            .column(TableColumn::new("time", "Waktu").width(150.0))
+            .column(TableColumn::new("kind", "Jenis").width(84.0))
+            .column(TableColumn::new("qty", "Jumlah").width(120.0))
+            .column(TableColumn::new("note", "Catatan").flex(1.0).min(160.0))
+            .cell(move |s: &AppState, i, col| {
+                let rows = history_paged(&s.stok);
+                let mov = rows[i];
+                match col {
+                    "time" => Cell::text(format_date_time(&mov.created_at)),
+                    "kind" => match mov.r#type.as_str() {
+                        "in" => Cell::text(movement_type_label(StockMovementType::In))
+                            .color(tokens.success),
+                        "out" => Cell::text(movement_type_label(StockMovementType::Out))
+                            .color(tokens.text_secondary),
+                        _ => Cell::text(movement_type_label(StockMovementType::Adjust))
+                            .color(tokens.warning),
+                    },
+                    "qty" => Cell::text(format_movement_qty(mov, &unit)),
+                    _ => match mov.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                        Some(note) => Cell::text(note.to_string()),
+                        None => Cell::text("–").muted(),
+                    },
+                }
+            })
+            .build(s, k)
+            .h((visible_len as f32 * row_height) + header_height);
+
+            body = body.child(table);
+
+            if let Some(pager) = Pager::new(
+                "stok-history-pager",
+                m.page,
+                state.history_movements.len(),
+                MOVEMENTS_PAGE_SIZE,
+                "pergerakan stok",
+            )
+            .on_page(|s: &mut AppState, page, _| s.stok.history_page = page)
+            .build(t, k)
+            {
+                body = body.child(pager);
+            }
+        }
+    }
+
+    let footer = row().gap(8.0).items_center().child(
+        Button::new("Tutup")
+            .skin(secondary_button_skin(t, k))
+            .on_press(|s: &mut AppState, _: &mut Tx| s.stok.history_modal_open = false)
+            .build(k)
+            .key("stok-history-close-btn"),
+    );
+
+    Modal::new("stok-history-modal", title)
+        .open(state.history_modal_open)
+        .width(720.0)
+        .body_scrollable(true)
+        .on_close(|s: &mut AppState| s.stok.history_modal_open = false)
+        .child(body)
+        .footer(footer)
+        .build(k, overlays);
 }
 
 pub fn open_delete(s: &mut AppState, item: &StockItem) {
@@ -889,6 +1115,7 @@ pub fn view(
 ) -> El {
     render_item_modal(s, t, k, overlays);
     render_move_modal(s, t, k, overlays);
+    render_history_modal(s, t, k, overlays);
     let state = &s.stok;
     let mut card = section_card(t, k);
     let low = state.items.iter().filter(|item| item.is_low).count();
