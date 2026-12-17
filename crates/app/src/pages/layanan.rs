@@ -1,7 +1,7 @@
 //! Halaman katalog layanan.
 
 use fotocopy_core::{
-    services::{Service, ServiceInput},
+    services::{PriceTier, Service, ServiceInput},
     stock::StockItem,
 };
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row, text};
@@ -15,6 +15,12 @@ use crate::widgets::{
     EmptyState, Modal, Pager, PagerMetrics, primary_button_skin, secondary_button_skin,
 };
 use crate::{AppState, app_ctx};
+
+#[derive(Default)]
+pub struct TierForm {
+    pub min: TextEdit,
+    pub price: TextEdit,
+}
 
 /// Data katalog dan status pemuatan halaman.
 #[derive(Default)]
@@ -37,6 +43,7 @@ pub struct LayananState {
     pub price: TextEdit,
     pub active: bool,
     pub form_error: Option<String>,
+    pub tiers: Vec<TierForm>,
 }
 
 impl LayananState {
@@ -69,6 +76,15 @@ fn open_form(s: &mut AppState, id: Option<String>) {
     s.layanan.unit = TextEdit::new(existing.map_or("lembar", |v| &v.unit));
     s.layanan.price = TextEdit::new(&existing.map_or(500, |v| v.price).to_string());
     s.layanan.active = existing.is_none_or(|v| v.active);
+    s.layanan.tiers = existing.map_or_else(Vec::new, |v| {
+        v.tiers
+            .iter()
+            .map(|tier| TierForm {
+                min: TextEdit::new(&tier.min_qty.to_string()),
+                price: TextEdit::new(&tier.price.to_string()),
+            })
+            .collect()
+    });
     s.layanan.editing = id;
     s.layanan.form_error = None;
     s.layanan.modal_open = true;
@@ -90,6 +106,43 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
             return;
         }
     };
+    let mut tiers = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for tier in &s.layanan.tiers {
+        let min = tier
+            .min
+            .text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 2.0 && v.round() <= i64::MAX as f64);
+        let Some(min) = min else {
+            s.layanan.form_error = Some("Minimal qty tier grosir adalah 2.".into());
+            return;
+        };
+        let tier_price = tier
+            .price
+            .text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 0.0 && v.round() <= i64::MAX as f64);
+        let Some(tier_price) = tier_price else {
+            s.layanan.form_error = Some("Harga tier tidak boleh negatif.".into());
+            return;
+        };
+        if !seen.insert(min.round() as i64) {
+            s.layanan.form_error = Some(format!(
+                "Minimal qty {min} sudah digunakan. Pilih angka lain."
+            ));
+            return;
+        }
+        tiers.push(PriceTier {
+            id: String::new(),
+            min_qty: min.round() as i64,
+            price: tier_price.round() as i64,
+        });
+    }
     let old = s
         .layanan
         .editing
@@ -102,7 +155,7 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
         unit: s.layanan.unit.text.clone(),
         price,
         active: s.layanan.active,
-        tiers: old.map_or_else(Vec::new, |v| v.tiers.clone()),
+        tiers,
         stock_usage: old.map_or_else(Vec::new, |v| v.stock_usage.clone()),
     };
     let editing = input.id.is_some();
@@ -392,6 +445,52 @@ pub fn view(
                 .build(k)
                 .key("layanan-active"),
             );
+        body = body.child(text("Tier harga grosir (opsional)")).child(
+            Button::new("Tambah tier")
+                .skin(secondary_button_skin(t, k))
+                .on_press(|s: &mut AppState| {
+                    let last = s
+                        .layanan
+                        .tiers
+                        .last()
+                        .and_then(|v| v.min.text.parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    s.layanan.tiers.push(TierForm {
+                        min: TextEdit::new(&format!("{}", (last + 50.0).max(10.0))),
+                        price: TextEdit::new(&s.layanan.price.text),
+                    });
+                })
+                .build(k)
+                .key("layanan-tier-add"),
+        );
+        for (i, tier) in state.tiers.iter().enumerate() {
+            body = body.child(
+                row()
+                    .gap(8.0)
+                    .child(
+                        TextInput::new(&tier.min)
+                            .label("Minimal qty")
+                            .on_edit(move |s: &mut AppState| &mut s.layanan.tiers[i].min)
+                            .build(k)
+                            .key(format!("layanan-tier-min-{i}")),
+                    )
+                    .child(
+                        TextInput::new(&tier.price)
+                            .label("Harga tier")
+                            .on_edit(move |s: &mut AppState| &mut s.layanan.tiers[i].price)
+                            .build(k)
+                            .key(format!("layanan-tier-price-{i}")),
+                    )
+                    .child(
+                        Button::new("Hapus tier")
+                            .skin(secondary_button_skin(t, k))
+                            .on_press(move |s: &mut AppState| {
+                                s.layanan.tiers.remove(i);
+                            })
+                            .build(k),
+                    ),
+            );
+        }
         if let Some(err) = &state.form_error {
             body = body.child(text(err.clone()));
         }
