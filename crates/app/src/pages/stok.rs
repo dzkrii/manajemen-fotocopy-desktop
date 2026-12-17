@@ -1,6 +1,6 @@
 //! Halaman persediaan bahan.
 use crate::format::{StockMovementType, format_date_time, format_qty, movement_type_label};
-use crate::pages::{body_style, info_row, page_header, section_card};
+use crate::pages::{body_style, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
     ConfirmDialog, EmptyState, ErrorBanner, ErrorBannerVariant, Modal, Pager, PagerMetrics,
@@ -661,18 +661,25 @@ fn render_move_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
 
     let mut body = col().w_full().gap(14.0);
     if let Some(target) = &state.move_target {
-        let current_row = el()
+        let current_row = row()
             .w_full()
+            .justify_between()
+            .items_center()
             .px(12.0)
-            .py(8.0)
+            .py(10.0)
             .radius(6.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border)
-            .child(info_row(
-                "Stok saat ini",
-                &format!("{} {}", format_qty(Some(target.qty), 3), target.unit),
-                t,
-            ));
+            .child(
+                text("Stok saat ini")
+                    .font(body_style(13.0, 500.0))
+                    .color(t.text_secondary),
+            )
+            .child(
+                text(format!("{} {}", format_qty(Some(target.qty), 3), target.unit))
+                    .font(body_style(13.0, 600.0))
+                    .color(t.text_primary),
+            );
 
         let type_control = Field::new()
             .label("Jenis pergerakan")
@@ -1760,5 +1767,185 @@ mod tests {
         wait_until(&mut rt, |s| !s.stok.loading && s.stok.error.is_none());
         assert!(rt.find("stok-error").is_none());
         assert!(rt.find("stok-empty").is_some());
+    }
+
+    #[test]
+    #[ignore = "generator tangkapan layar headless ke docs/rune-spike/fase3-stok/"]
+    fn render_stok_screenshots_fase3() {
+        use std::path::PathBuf;
+        use rune::tooling::HeadlessStepperConfig;
+        use crate::build_app;
+        use crate::theme::{ThemeId, ThemePreference};
+
+        let out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/rune-spike/fase3-stok");
+        std::fs::create_dir_all(&out_dir).unwrap();
+
+        let sample_items = vec![
+            StockItem {
+                id: "stk-1".into(),
+                name: "Kertas HVS A4 70gr".into(),
+                unit: "rim".into(),
+                qty: 8.0,
+                min_qty: 15.0,
+                is_low: true,
+                created_at: "2026-12-01T08:00:00Z".into(),
+                updated_at: "2026-12-17T08:00:00Z".into(),
+            },
+            StockItem {
+                id: "stk-2".into(),
+                name: "Tinta Hitam Epson 003".into(),
+                unit: "botol".into(),
+                qty: 0.0,
+                min_qty: 5.0,
+                is_low: true,
+                created_at: "2026-12-01T08:00:00Z".into(),
+                updated_at: "2026-12-17T09:00:00Z".into(),
+            },
+            StockItem {
+                id: "stk-3".into(),
+                name: "Plastik Laminating F4".into(),
+                unit: "pak".into(),
+                qty: 42.0,
+                min_qty: 10.0,
+                is_low: false,
+                created_at: "2026-12-01T08:00:00Z".into(),
+                updated_at: "2026-12-17T09:30:00Z".into(),
+            },
+            StockItem {
+                id: "stk-4".into(),
+                name: "Spiral Kawat 12mm".into(),
+                unit: "pcs".into(),
+                qty: 120.0,
+                min_qty: 20.0,
+                is_low: false,
+                created_at: "2026-12-01T08:00:00Z".into(),
+                updated_at: "2026-12-17T10:00:00Z".into(),
+            },
+        ];
+        let make_movements = || -> Vec<StockMovement> {
+            (0..12)
+                .map(|i| {
+                    let (kind, qty, note) = match i % 3 {
+                        0 => ("in", 10.0, Some("Pembelian dari supplier")),
+                        1 => ("out", 4.0, Some("Transaksi #TRX-20261217-001")),
+                        _ => ("adjust", -2.0, Some("Hitung ulang rak gudang")),
+                    };
+                    StockMovement {
+                        id: format!("mov-{i}"),
+                        stock_item_id: "stk-1".into(),
+                        r#type: kind.into(),
+                        qty,
+                        note: note.map(str::to_string),
+                        transaction_id: None,
+                        created_at: format!("2026-12-{:02}T09:30:00Z", 17 - (i / 2)),
+                    }
+                })
+                .collect()
+        };
+
+        let app = build_app(None, Some(NavPage::Stok));
+        let mut stepper = app
+            .headless_stepper(
+                HeadlessStepperConfig::default()
+                    .size(1160.0, 820.0)
+                    .scale(1.0),
+            )
+            .expect("headless stepper harus berjalan");
+
+        let mut capture = |name: &str, setup: &dyn Fn(&mut AppState)| {
+            stepper.update(|s, _| setup(s));
+            stepper.step_frames(3).unwrap();
+            let (frame, _) = stepper.step_and_read_rgba().unwrap();
+            let png = rune::encode_png_rgba8(frame.width, frame.height, &frame.bytes).unwrap();
+            std::fs::write(out_dir.join(name), png).unwrap();
+        };
+
+        for (theme_slug, theme_id) in [("terang", ThemeId::Terang), ("gelap", ThemeId::Gelap)] {
+            let reset_base = |s: &mut AppState| {
+                s.active_page = NavPage::Stok;
+                s.theme_pref = ThemePreference::Theme(theme_id);
+                s.store_name = "Fotocopy Berkah Jaya".into();
+                s.stok.loading = false;
+                s.stok.error = None;
+                s.stok.search = TextEdit::new("");
+                s.stok.filter = 0;
+                s.stok.page = 1;
+                s.stok.item_modal_open = false;
+                s.stok.move_modal_open = false;
+                s.stok.history_modal_open = false;
+                s.stok.delete_target = None;
+            };
+
+            // 1. Daftar terisi
+            let items_c = sample_items.clone();
+            capture(&format!("daftar-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items = items_c.clone();
+            });
+
+            // 2. Modal tambah/ubah
+            let items_c = sample_items.clone();
+            capture(&format!("modal-tambah-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items = items_c.clone();
+                open_create_item(s);
+                s.stok.item_name = TextEdit::new("Kertas Concorde A4 90gr");
+                s.stok.item_unit = TextEdit::new("pak");
+                s.stok.item_qty = TextEdit::new("15");
+                s.stok.item_min_qty = TextEdit::new("5");
+            });
+
+            let items_c = sample_items.clone();
+            capture(&format!("modal-ubah-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items = items_c.clone();
+                open_edit_item(s, &items_c[0]);
+            });
+
+            // 3. Modal mutasi
+            let items_c = sample_items.clone();
+            capture(&format!("modal-mutasi-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items = items_c.clone();
+                open_move_with_type(s, &items_c[0], MoveKind::Adjust);
+                s.stok.move_qty = TextEdit::new("20");
+                s.stok.move_note = TextEdit::new("Hitung ulang rak depan");
+            });
+
+            // 4. Riwayat mutasi per bahan
+            let items_c = sample_items.clone();
+            capture(&format!("riwayat-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items = items_c.clone();
+                s.stok.history_target = Some(items_c[0].clone());
+                s.stok.history_movements = make_movements();
+                s.stok.history_loading = false;
+                s.stok.history_error = None;
+                s.stok.history_page = 1;
+                s.stok.history_modal_open = true;
+            });
+
+            // 5. Konfirmasi hapus
+            let items_c = sample_items.clone();
+            capture(&format!("konfirmasi-hapus-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items = items_c.clone();
+                open_delete(s, &items_c[1]);
+            });
+
+            // 6. Kosong
+            capture(&format!("kosong-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items.clear();
+            });
+
+            // 7. Galat
+            capture(&format!("galat-{theme_slug}.png"), &|s| {
+                reset_base(s);
+                s.stok.items.clear();
+                s.stok.error = Some(UiError::from("database is locked".to_string()));
+            });
+        }
     }
 }
