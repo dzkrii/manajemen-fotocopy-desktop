@@ -1,14 +1,14 @@
 //! Halaman katalog layanan.
 
 use fotocopy_core::{services::Service, stock::StockItem};
-use rune::{Cx, El, KeyEvent, Tx, col};
-use rune_kit::{Card, Kit};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row};
+use rune_kit::{Button, Card, Cell, Kit, Table, TableColumn, TableState, TextInput};
 
 use crate::backend::UiError;
 use crate::format::format_rupiah_i64;
 use crate::pages::{info_row, page_header};
 use crate::theme::ThemeTokens;
-use crate::widgets::{Pager, PagerMetrics};
+use crate::widgets::{EmptyState, Pager, PagerMetrics, secondary_button_skin};
 use crate::{AppState, app_ctx};
 
 /// Data katalog dan status pemuatan halaman.
@@ -19,6 +19,31 @@ pub struct LayananState {
     pub loading: bool,
     pub error: Option<UiError>,
     pub page: usize,
+    pub search: TextEdit,
+    pub category: String,
+    pub active_only: bool,
+    pub table: TableState,
+}
+
+impl LayananState {
+    fn filtered(&self) -> Vec<&Service> {
+        let query = self.search.text.trim().to_lowercase();
+        self.services
+            .iter()
+            .filter(|v| {
+                (!self.active_only || v.active)
+                    && (self.category.is_empty() || self.category == v.category)
+                    && (query.is_empty()
+                        || v.name.to_lowercase().contains(&query)
+                        || v.category.to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+    fn visible(&self) -> Vec<&Service> {
+        let items = self.filtered();
+        let m = PagerMetrics::compute(self.page, items.len(), 20);
+        m.slice(&items).to_vec()
+    }
 }
 
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
@@ -61,8 +86,57 @@ pub fn view(
     _overlays: &mut Vec<El>,
 ) -> El {
     let state = &s.layanan;
-    let metrics = PagerMetrics::compute(state.page, state.services.len(), 20);
-    let mut content = col().w_full().gap(12.0);
+    let items = state.filtered();
+    let metrics = PagerMetrics::compute(state.page, items.len(), 20);
+    let mut categories: Vec<String> = state.services.iter().map(|v| v.category.clone()).collect();
+    categories.sort();
+    categories.dedup();
+    let mut filters = row().gap(8.0).child(
+        TextInput::new(&state.search)
+            .label("Cari layanan")
+            .placeholder("Cari layanan atau kategori…")
+            .on_edit(|s: &mut AppState| &mut s.layanan.search)
+            .on_change(|s: &mut AppState, _| s.layanan.page = 1)
+            .build(k)
+            .key("layanan-search"),
+    );
+    for (label, active_only) in [("Semua", false), ("Aktif", true)] {
+        filters = filters.child(
+            Button::new(label)
+                .skin(secondary_button_skin(t, k))
+                .on_press(move |s: &mut AppState| {
+                    s.layanan.active_only = active_only;
+                    s.layanan.page = 1;
+                })
+                .build(k),
+        );
+    }
+    let mut category_filters = row().gap(8.0).child(
+        Button::new("Semua kategori")
+            .skin(secondary_button_skin(t, k))
+            .on_press(|s: &mut AppState| {
+                s.layanan.category.clear();
+                s.layanan.page = 1;
+            })
+            .build(k),
+    );
+    for category in categories {
+        let value = category.clone();
+        category_filters = category_filters.child(
+            Button::new(category)
+                .skin(secondary_button_skin(t, k))
+                .on_press(move |s: &mut AppState| {
+                    s.layanan.category = value.clone();
+                    s.layanan.page = 1;
+                })
+                .build(k),
+        );
+    }
+    let mut content = col()
+        .w_full()
+        .gap(12.0)
+        .child(filters)
+        .child(category_filters);
     if state.loading {
         content = content.child(info_row("Status", "Memuat layanan...", t));
     } else if let Some(err) = &state.error {
@@ -71,32 +145,74 @@ pub fn view(
                 .on_retry(|s: &mut AppState| on_enter(s))
                 .build(t, k),
         );
-    } else if state.services.is_empty() {
-        content = content.child(info_row("Layanan", "Belum ada layanan.", t));
+    } else if items.is_empty() {
+        content = content.child(
+            EmptyState::new("Tidak ada layanan")
+                .key("layanan-empty")
+                .build(t),
+        );
     } else {
-        for service in metrics.slice(&state.services) {
-            content = content.child(info_row(
-                &service.name,
-                &format!(
-                    "{} · {} / {} · {}",
-                    service.category,
-                    format_rupiah_i64(service.price),
-                    service.unit,
-                    if service.active { "Aktif" } else { "Nonaktif" }
-                ),
-                t,
-            ));
-        }
-        content = content.children(
-            Pager::new(
-                "layanan-pager",
-                metrics.page,
-                state.services.len(),
-                20,
-                "layanan",
-            )
-            .on_page(|s: &mut AppState, page, _| s.layanan.page = page)
-            .build(t, k),
+        let table = Table::new(
+            |s: &AppState| &s.layanan.table,
+            |s: &mut AppState| &mut s.layanan.table,
+            |s: &AppState| s.layanan.visible().len(),
+            |s: &AppState, i| std::borrow::Cow::Owned(s.layanan.visible()[i].id.clone()),
+        )
+        .name("Daftar layanan")
+        .column(
+            TableColumn::new("name", "Nama")
+                .flex(2.0)
+                .min(130.0)
+                .sortable(),
+        )
+        .column(
+            TableColumn::new("category", "Kategori")
+                .flex(1.0)
+                .min(100.0)
+                .sortable(),
+        )
+        .column(TableColumn::new("unit", "Satuan").width(90.0).sortable())
+        .column(
+            TableColumn::new("price", "Harga dasar")
+                .width(120.0)
+                .sortable(),
+        )
+        .column(TableColumn::new("tiers", "Tier").width(70.0).sortable())
+        .column(TableColumn::new("active", "Status").width(90.0).sortable())
+        .column(TableColumn::new("actions", "Aksi").width(80.0))
+        .cell(|s: &AppState, i, column| {
+            let visible = s.layanan.visible();
+            let item = visible[i];
+            Cell::text(match column {
+                "name" => item.name.clone(),
+                "category" => item.category.clone(),
+                "unit" => item.unit.clone(),
+                "price" => format_rupiah_i64(item.price),
+                "tiers" => item.tiers.len().to_string(),
+                "active" => if item.active { "Aktif" } else { "Nonaktif" }.to_string(),
+                _ => "—".to_string(),
+            })
+        })
+        .on_sort(|s: &mut AppState, column, dir, _| {
+            s.layanan.services.sort_by(|a, b| {
+                dir.apply(match column {
+                    "name" => a.name.cmp(&b.name),
+                    "category" => a.category.cmp(&b.category),
+                    "unit" => a.unit.cmp(&b.unit),
+                    "price" => a.price.cmp(&b.price),
+                    "tiers" => a.tiers.len().cmp(&b.tiers.len()),
+                    "active" => a.active.cmp(&b.active),
+                    _ => std::cmp::Ordering::Equal,
+                })
+            });
+            s.layanan.page = 1;
+        })
+        .build(s, k)
+        .h(520.0);
+        content = content.child(table).children(
+            Pager::new("layanan-pager", metrics.page, items.len(), 20, "layanan")
+                .on_page(|s: &mut AppState, page, _| s.layanan.page = page)
+                .build(t, k),
         );
     }
     col()
