@@ -407,6 +407,65 @@ pub fn app_spec() -> AppSpec<AppState> {
                 s.active_page = NavPage::Pengaturan;
                 s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
             }),
+            ("pengaturan-memuat", |s| {
+                s.active_page = NavPage::Pengaturan;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                s.pengaturan.loading_settings = true;
+                s.pengaturan.loading_backups = true;
+                s.pengaturan.loading_google = true;
+            }),
+            ("pengaturan-terisi", |s| {
+                use fotocopy_core::backup::BackupFile;
+                use fotocopy_core::google::GoogleStatus;
+                use fotocopy_core::settings::Settings;
+
+                s.active_page = NavPage::Pengaturan;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                s.store_name = "Fotocopy Berkah Jaya".to_string();
+                s.pengaturan.apply_loaded_settings(&Settings {
+                    store_name: "Fotocopy Berkah Jaya".to_string(),
+                    store_address: "Jl. Ahmad Yani No. 45, Bandung".to_string(),
+                    store_phone: "0812-3456-7890".to_string(),
+                });
+                s.pengaturan.backups = vec![
+                    BackupFile {
+                        name: "auto-20261217-080000-000.db".to_string(),
+                        size_bytes: 147_456,
+                        created_at: "2026-12-17T08:00:00Z".to_string(),
+                    },
+                    BackupFile {
+                        name: "auto-20261216-080000-000.db".to_string(),
+                        size_bytes: 143_360,
+                        created_at: "2026-12-16T08:00:00Z".to_string(),
+                    },
+                ];
+                s.pengaturan.google_status = Some(GoogleStatus {
+                    configured: true,
+                    signed_in: true,
+                    email: Some("admin@berkahjaya.id".to_string()),
+                    auto_backup: true,
+                    last_cloud_backup_at: Some("2026-12-17T07:30:00Z".to_string()),
+                    last_cloud_error: None,
+                });
+            }),
+            ("pengaturan-galat", |s| {
+                use fotocopy_core::google::GoogleStatus;
+
+                s.active_page = NavPage::Pengaturan;
+                s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                s.pengaturan.settings_error = Some(UiError::from("database is locked".to_string()));
+                s.pengaturan.backups_error = Some(UiError::from(
+                    "Folder cadangan lokal tidak dapat dibaca.".to_string(),
+                ));
+                s.pengaturan.google_status = Some(GoogleStatus {
+                    configured: false,
+                    signed_in: false,
+                    email: None,
+                    auto_backup: false,
+                    last_cloud_backup_at: None,
+                    last_cloud_error: None,
+                });
+            }),
             ("widget-toast", |s| {
                 s.active_page = NavPage::Kasir;
                 s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
@@ -607,5 +666,19 @@ mod tests {
         rt.frame(6.2);
         assert!(rt.state.toasts.is_empty());
         assert!(rt.find("toast-1").is_none());
+    }
+
+    #[test]
+    fn db_open_failure_renders_fullscreen_error_banner_without_panic() {
+        let app = build_app(
+            Some(Err(UiError::from("Gagal membuka database: izin ditolak".to_string()))),
+            None,
+        );
+        let mut rt = app.headless_runtime((1160.0, 760.0), Env::default());
+        rt.frame(0.0);
+
+        assert!(rt.find("db-error-screen").is_some());
+        assert!(rt.find("db-open-error").is_some());
+        assert!(rt.find("db-open-error-retry").is_some());
     }
 }

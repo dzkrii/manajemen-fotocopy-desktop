@@ -1354,3 +1354,279 @@ pub fn view(
         .child(backup_section_card(s, t, k))
         .child(google_drive_card(s, t, k))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    use crate::app_with_temp_backend;
+    use crate::backend::Backend;
+    use crate::pages::NavPage;
+    use crate::{AppState, app_ctx};
+
+    static TEST_BACKUP_MUTEX: Mutex<()> = Mutex::new(());
+
+    #[track_caller]
+    fn wait_until(rt: &mut Runtime<AppState>, mut cond: impl FnMut(&AppState) -> bool) {
+        for _ in 0..300 {
+            rt.frame(0.016);
+            if cond(&rt.state) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "timeout menunggu kondisi state pada test headless: loading_settings={}, settings_loaded={}, settings_error={:?}, loading_backups={}, backups_len={}, backing_up_now={}, exporting={}, importing={}, google_status_some={}, google_error={:?}, form_error={:?}, store_name={:?}",
+            rt.state.pengaturan.loading_settings,
+            rt.state.pengaturan.settings_loaded,
+            rt.state.pengaturan.settings_error,
+            rt.state.pengaturan.loading_backups,
+            rt.state.pengaturan.backups.len(),
+            rt.state.pengaturan.backing_up_now,
+            rt.state.pengaturan.exporting,
+            rt.state.pengaturan.importing,
+            rt.state.pengaturan.google_status.is_some(),
+            rt.state.pengaturan.google_error,
+            rt.state.pengaturan.form_error,
+            rt.state.store_name,
+        );
+    }
+
+    fn click_key(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("elemen dengan key '{key}' harus ada"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn headless_pengaturan_memuat_menyimpan_dan_memuat_ulang() {
+        let _guard = TEST_BACKUP_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Pengaturan).unwrap();
+        let mut rt = app.headless_runtime_with_on_ready((1160.0, 1600.0), Env::default());
+        rt.frame(0.0);
+
+        wait_until(&mut rt, |s| {
+            s.pengaturan.settings_loaded
+                && !s.pengaturan.loading_backups
+                && s.pengaturan.google_status.is_some()
+        });
+        assert_eq!(rt.state.pengaturan.store_name.text, "Toko Fotocopy");
+        assert!(rt.find("pengaturan-store-name").is_some());
+        assert!(rt.find("pengaturan-google-card").is_some());
+
+        // Validasi nama kosong tidak memanggil backend.
+        rt.update(|s, _| {
+            s.pengaturan.store_name = rune::TextEdit::new("   ");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "pengaturan-save-settings-btn");
+        assert_eq!(
+            rt.state.pengaturan.form_error.as_deref(),
+            Some("Nama toko wajib diisi.")
+        );
+
+        // Isi nama toko melalui fokus + ketik, lalu simpan ke backend.
+        rt.update(|s, _| {
+            s.pengaturan.store_name = rune::TextEdit::new("");
+            s.pengaturan.store_address = rune::TextEdit::new("Jl. Merdeka No. 99");
+            s.pengaturan.store_phone = rune::TextEdit::new("0811-2233-4455");
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "pengaturan-store-name");
+        for ch in "Fotocopy Sejahtera".chars() {
+            rt.key(KeyEvent {
+                key: Key::Text(ch.to_string()),
+                mods: Mods::default(),
+            });
+        }
+        rt.frame(0.016);
+        assert_eq!(rt.state.pengaturan.store_name.text, "Fotocopy Sejahtera");
+
+        click_key(&mut rt, "pengaturan-save-settings-btn");
+        wait_until(&mut rt, |s| {
+            !s.pengaturan.saving_settings && s.store_name == "Fotocopy Sejahtera"
+        });
+        assert!(!rt.state.toasts.is_empty());
+
+        // Pastikan tersimpan di SQLite dan termuat kembali pada instance Runtime/Backend baru.
+        let persisted = backend.settings_get().unwrap();
+        assert_eq!(persisted.store_name, "Fotocopy Sejahtera");
+        assert_eq!(persisted.store_address, "Jl. Merdeka No. 99");
+        assert_eq!(persisted.store_phone, "0811-2233-4455");
+
+        let (app2, _) = app_with_temp_backend(dir.path(), NavPage::Pengaturan).unwrap();
+        let mut rt2 = app2.headless_runtime_with_on_ready((1160.0, 1600.0), Env::default());
+        rt2.frame(0.0);
+        wait_until(&mut rt2, |s| s.pengaturan.settings_loaded);
+        assert_eq!(rt2.state.pengaturan.store_name.text, "Fotocopy Sejahtera");
+        assert_eq!(
+            rt2.state.pengaturan.store_address.text,
+            "Jl. Merdeka No. 99"
+        );
+    }
+
+    #[test]
+    fn headless_pengaturan_kegagalan_memunculkan_error_banner_dan_coba_lagi() {
+        let _guard = TEST_BACKUP_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = app_with_temp_backend(dir.path(), NavPage::Pengaturan).unwrap();
+
+        // Rusak tabel settings sebelum on_ready memuatnya.
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("fotocopy.db")).unwrap();
+            conn.execute("ALTER TABLE settings RENAME TO settings_bak", [])
+                .unwrap();
+        }
+
+        let mut rt = app.headless_runtime_with_on_ready((1160.0, 1600.0), Env::default());
+        rt.frame(0.0);
+        wait_until(&mut rt, |s| {
+            !s.pengaturan.loading_settings && s.pengaturan.settings_error.is_some()
+        });
+        assert!(rt.find("pengaturan-settings-error").is_some());
+        assert!(rt.find("pengaturan-settings-error-retry").is_some());
+
+        // Pulihkan tabel settings lalu tekan "Coba lagi".
+        {
+            let conn = rusqlite::Connection::open(dir.path().join("fotocopy.db")).unwrap();
+            conn.execute("ALTER TABLE settings_bak RENAME TO settings", [])
+                .unwrap();
+        }
+        click_key(&mut rt, "pengaturan-settings-error-retry");
+        wait_until(&mut rt, |s| {
+            !s.pengaturan.loading_settings && s.pengaturan.settings_loaded
+        });
+        assert!(rt.state.pengaturan.settings_error.is_none());
+        assert!(rt.find("pengaturan-settings-error").is_none());
+        assert!(rt.find("pengaturan-store-name").is_some());
+    }
+
+    #[test]
+    fn headless_sequence_guard_mengabaikan_hasil_usang() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = app_with_temp_backend(dir.path(), NavPage::Pengaturan).unwrap();
+        let mut rt = app.headless_runtime((1160.0, 1600.0), Env::default());
+        rt.frame(0.0);
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        // Pekerjaan 1 (usang): diblokir sampai pekerjaan 2 selesai.
+        rt.update(move |s, _| {
+            let started = app_ctx::run_job(
+                s,
+                "uji.seq_guard",
+                move |_| {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    Ok("nilai-usang")
+                },
+                |s, _tx, res| {
+                    if let Ok(val) = res {
+                        s.store_name = val.to_string();
+                    }
+                    true
+                },
+            );
+            assert!(started);
+        });
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        // Pekerjaan 2 (terbaru): langsung selesai dan menerapkan "nilai-terbaru".
+        rt.update(|s, _| {
+            let started = app_ctx::run_job(
+                s,
+                "uji.seq_guard",
+                |_| Ok("nilai-terbaru"),
+                |s, _tx, res| {
+                    if let Ok(val) = res {
+                        s.store_name = val.to_string();
+                    }
+                    true
+                },
+            );
+            assert!(started);
+        });
+        wait_until(&mut rt, |s| s.store_name == "nilai-terbaru");
+
+        // Lepaskan pekerjaan 1 dan pastikan hasilnya diabaikan.
+        release_tx.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        rt.frame(0.016);
+        assert_eq!(rt.state.store_name, "nilai-terbaru");
+    }
+
+    #[test]
+    fn headless_backup_create_ekspor_dan_impor_dengan_konfirmasi() {
+        let _guard = TEST_BACKUP_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+        backend
+            .settings_save(fotocopy_core::settings::Settings {
+                store_name: "Toko Asli".to_string(),
+                store_address: "Jl. Lama".to_string(),
+                store_phone: "0800".to_string(),
+            })
+            .unwrap();
+
+        // Gunakan `headless_runtime` (tanpa startup auto-backup latar) lalu klik navigasi Pengaturan.
+        let mut rt = app.headless_runtime((1160.0, 1600.0), Env::default());
+        rt.frame(0.0);
+        click_key(&mut rt, "nav-pengaturan");
+        wait_until(&mut rt, |s| {
+            s.pengaturan.settings_loaded && !s.pengaturan.loading_backups
+        });
+        assert_eq!(rt.state.pengaturan.store_name.text, "Toko Asli");
+
+        // Buat cadangan lokal sekarang.
+        click_key(&mut rt, "pengaturan-backup-now-btn");
+        wait_until(&mut rt, |s| {
+            !s.pengaturan.backing_up_now && !s.pengaturan.loading_backups && !s.pengaturan.backups.is_empty()
+        });
+        assert!(rt.find("pengaturan-backup-list").is_some());
+
+        // Ekspor ke berkas sementara.
+        let export_file = dir.path().join("ekspor-uji.db");
+        let export_for_state = export_file.clone();
+        rt.update(move |s, _| {
+            s.pengaturan.export_path_override = Some(export_for_state);
+        });
+        click_key(&mut rt, "pengaturan-export-btn");
+        wait_until(&mut rt, |s| {
+            !s.pengaturan.exporting && s.pengaturan.last_backup_action.is_some()
+        });
+        assert!(export_file.exists());
+
+        // Ubah nama toko di DB, lalu pulihkan lewat ConfirmDialog impor.
+        backend
+            .settings_save(fotocopy_core::settings::Settings {
+                store_name: "Toko Sementara".to_string(),
+                store_address: "".to_string(),
+                store_phone: "".to_string(),
+            })
+            .unwrap();
+        let import_for_state = export_file;
+        rt.update(move |s, _| {
+            s.pengaturan.import_path_override = Some(import_for_state);
+        });
+        click_key(&mut rt, "pengaturan-import-btn");
+        assert!(rt.state.pengaturan.confirm_import_open);
+        assert!(rt.find("pengaturan-confirm-import-confirm").is_some());
+
+        click_key(&mut rt, "pengaturan-confirm-import-confirm");
+        wait_until(&mut rt, |s| {
+            !s.pengaturan.importing
+                && !s.pengaturan.confirm_import_open
+                && s.pengaturan.store_name.text == "Toko Asli"
+        });
+        let reloaded = Backend::open(dir.path()).unwrap().settings_get().unwrap();
+        assert_eq!(reloaded.store_name, "Toko Asli");
+    }
+}
