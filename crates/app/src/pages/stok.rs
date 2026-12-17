@@ -1,70 +1,126 @@
-//! Halaman Manajemen Stok dan pergerakan bahan habis pakai.
-
+//! Halaman persediaan bahan.
+use crate::format::format_qty;
+use crate::pages::{body_style, page_header, section_card};
+use crate::theme::ThemeTokens;
+use crate::widgets::{Pager, PagerMetrics};
+use crate::{AppState, app_ctx, backend::UiError};
+use fotocopy_core::stock::StockItem;
 use rune::{Cx, El, KeyEvent, Tx, col, row, text};
 use rune_kit::Kit;
 
-use crate::AppState;
-use crate::format::format_qty;
-use crate::pages::{body_style, page_header, placeholder_callout, section_card, summary_tile};
-use crate::theme::ThemeTokens;
+#[derive(Default)]
+pub struct StokState {
+    pub items: Vec<StockItem>,
+    pub loading: bool,
+    pub error: Option<UiError>,
+    pub page: usize,
+}
 
-/// Sub-state khusus halaman Stok.
-#[derive(Debug, Default)]
-pub struct StokState {}
-
-/// Menangani event keyboard di halaman Stok.
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
-/// Merender halaman Stok.
+pub fn on_enter(s: &mut AppState) {
+    load(s);
+}
+
+fn load(s: &mut AppState) {
+    if s.backend.is_none() {
+        return;
+    }
+    s.stok.loading = true;
+    s.stok.error = None;
+    if !app_ctx::run_job(
+        s,
+        "stok.list",
+        |b| b.stock_list(),
+        |s, _, result| {
+            s.stok.loading = false;
+            match result {
+                Ok(items) => s.stok.items = items,
+                Err(err) => s.stok.error = Some(err),
+            }
+            true
+        },
+    ) {
+        s.stok.loading = false;
+    }
+}
+
 pub fn view(
-    _s: &AppState,
+    s: &AppState,
     _cx: &mut Cx<AppState>,
     t: &ThemeTokens,
     k: &Kit,
     _overlays: &mut Vec<El>,
 ) -> El {
+    let state = &s.stok;
+    let mut card = section_card(t, k);
+    if state.loading {
+        card = card.child(text("Memuat daftar stok…").color(t.text_secondary));
+    } else if let Some(err) = &state.error {
+        card = card.child(
+            app_ctx::error_banner("stok-error", "Gagal memuat daftar stok.", err)
+                .on_retry(|s: &mut AppState| load(s))
+                .build(t, k),
+        );
+    } else if state.items.is_empty() {
+        card = card.child(text("Belum ada item stok.").color(t.text_secondary));
+    } else {
+        let low = state.items.iter().filter(|item| item.is_low).count();
+        if low > 0 {
+            card = card.child(
+                text(format!(
+                    "Ada {low} item stok menipis (sama atau di bawah batas minimum)."
+                ))
+                .color(t.text_primary)
+                .wrap(),
+            );
+        }
+        let m = PagerMetrics::compute(state.page, state.items.len(), 20);
+        for item in m.slice(&state.items) {
+            let status = if item.qty <= 0.0 {
+                "Habis"
+            } else if item.is_low {
+                "Menipis"
+            } else {
+                "Aman"
+            };
+            card = card.child(
+                row()
+                    .w_full()
+                    .gap(16.0)
+                    .child(
+                        text(item.name.clone())
+                            .font(body_style(14.0, 600.0))
+                            .color(t.text_primary),
+                    )
+                    .child(
+                        text(format!("{} {}", format_qty(Some(item.qty), 3), item.unit))
+                            .color(t.text_secondary),
+                    )
+                    .child(
+                        text(format!("Minimum: {}", format_qty(Some(item.min_qty), 3)))
+                            .color(t.text_secondary),
+                    )
+                    .child(text(status).color(t.text_secondary)),
+            );
+        }
+        if let Some(pager) = Pager::new("stok-pager", m.page, state.items.len(), 20, "barang stok")
+            .on_page(|s: &mut AppState, page, _| s.stok.page = page)
+            .build(t, k)
+        {
+            card = card.child(pager);
+        }
+    }
     col()
         .key("page-stok")
         .w_full()
         .gap(20.0)
         .child(page_header(
             "Stok",
-            "Pantau persediaan kertas, tinta/toner, plastik laminating, dan bahan habis pakai.",
+            "Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan.",
             t,
         ))
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .child(summary_tile(
-                    "Contoh satuan desimal",
-                    &format!("{} liter", format_qty(Some(2.5), 3)),
-                    "Mendukung pecahan toner/tinta",
-                    t,
-                ))
-                .child(summary_tile(
-                    "Stok menipis",
-                    "0 item",
-                    "Ambang minimum per bahan",
-                    t,
-                )),
-        )
-        .child(
-            section_card(t, k)
-                .child(
-                    text("Riwayat Pergerakan Stok")
-                        .font(body_style(16.0, 700.0))
-                        .color(t.text_primary),
-                )
-                .child(placeholder_callout(
-                    t,
-                    k,
-                    "Tabel stok barang dan mutasi masuk/keluar/koreksi akan dihubungkan ke fotocopy-core.",
-                )),
-        )
+        .child(card)
 }
-
-/// Dipanggil saat halaman dibuka (muat data awal lewat `app_ctx::run_job`).
-pub fn on_enter(_s: &mut AppState) {}
