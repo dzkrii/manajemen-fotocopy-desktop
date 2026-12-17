@@ -201,9 +201,20 @@
         )
         .unwrap();
         let transaction = create(&mut c, &service, 2, 200, "tunai").unwrap();
+        // 01:30 waktu lokal host pada 2 Januari, supaya tes tidak bergantung zona waktu
+        // mesin (di zona positif tanggal UTC-nya masih 1 Januari).
+        let local_jan_2_0130 = {
+            use chrono::TimeZone;
+            chrono::Local
+                .with_ymd_and_hms(2026, 1, 2, 1, 30, 0)
+                .earliest()
+                .unwrap()
+                .to_utc()
+                .to_rfc3339()
+        };
         c.execute(
-            "UPDATE transactions SET created_at='2026-01-01T18:30:00+00:00' WHERE id=?1",
-            [&transaction.id],
+            "UPDATE transactions SET created_at=?1 WHERE id=?2",
+            [&local_jan_2_0130, &transaction.id],
         )
         .unwrap();
         let local_jan_2 = transactions::transactions_list_db(

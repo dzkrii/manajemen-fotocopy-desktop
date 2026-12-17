@@ -29,8 +29,8 @@ jobs:
             ~/.bun/install/cache
             ~/.cargo/registry
             ~/.cargo/git
-            src-tauri/target
-          key: ${{ runner.os }}-deps-${{ hashFiles('bun.lock', 'src-tauri/Cargo.lock') }}
+            target
+          key: ${{ runner.os }}-deps-${{ hashFiles('bun.lock', 'Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-deps-
 
@@ -51,10 +51,8 @@ jobs:
       - name: Build frontend
         run: bun run build
 
-      - name: Test Rust
-        run: cargo test
-        working-directory: src-tauri
+      - name: Test Rust (seluruh workspace)
+        run: cargo test --workspace
 
-      - name: Lint Rust
-        run: cargo clippy -- -D warnings
-        working-directory: src-tauri
+      - name: Lint Rust (seluruh workspace)
+        run: cargo clippy --workspace --all-targets -- -D warnings

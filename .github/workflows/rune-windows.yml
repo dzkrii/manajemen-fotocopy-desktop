@@ -1,0 +1,50 @@
+name: Rune Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rune-windows:
+    name: Build dan uji fotocopy-app di Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Uji fotocopy-core dan fotocopy-app
+        run: cargo test -p fotocopy-core -p fotocopy-app
+
+      - name: Build rilis fotocopy-app
+        run: cargo build --release -p fotocopy-app
+
+      - name: Ukuran biner
+        shell: pwsh
+        run: |
+          $f = Get-Item target/release/fotocopy-app.exe
+          "fotocopy-app.exe: {0:N1} MiB" -f ($f.Length / 1MB) | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      # Runner tidak punya GPU fisik. Langkah ini hanya mencatat memori bila aplikasi
+      # bisa start (WARP/software). Kegagalan di sini tidak menggagalkan job.
+      - name: Ukur memori saat idle (best effort)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath target/release/fotocopy-app.exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited) { "Aplikasi keluar dengan kode $($p.ExitCode) (kemungkinan tanpa GPU)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append; exit 0 }
+          $p.Refresh()
+          "Idle 8 dtk: WorkingSet {0:N1} MiB, Private {1:N1} MiB" -f ($p.WorkingSet64 / 1MB), ($p.PrivateMemorySize64 / 1MB) | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Stop-Process -Id $p.Id -Force

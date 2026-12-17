@@ -250,6 +250,79 @@ pub fn install_import_at_locked(
     info(target)
 }
 
+
+/// Create and rotate automatic backups. This operation blocks on disk I/O.
+pub fn create_auto(data_dir: &Path, state: &Mutex<Connection>) -> Result<BackupFile, String> {
+    let _guard = lock_backup()?;
+    let dir = backups_dir(data_dir)?;
+    let path = dir.join(format!("auto-{}.db", stamp()));
+    let c = state
+        .lock()
+        .map_err(|_| "Database sedang sibuk".to_string())?;
+    copy_db(&c, &path)?;
+    let inf = info(&path)?;
+    rotate(&dir, 14)?;
+    Ok(BackupFile {
+        name: path.file_name().unwrap().to_string_lossy().into_owned(),
+        size_bytes: inf.size_bytes,
+        created_at: inf.created_at,
+    })
+}
+pub fn backups_dir(data_dir: &Path) -> Result<PathBuf, String> {
+    let p = data_dir.join("backups");
+    fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+pub fn backup_auto_list(data_dir: &Path) -> Result<Vec<BackupFile>, String> {
+    let dir = backups_dir(data_dir)?;
+    let mut out = vec![];
+    for e in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let e = e.map_err(|e| e.to_string())?;
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "db")
+            && p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .starts_with("auto-")
+        {
+            let x = info(&p)?;
+            out.push(BackupFile {
+                name: e.file_name().to_string_lossy().into_owned(),
+                size_bytes: x.size_bytes,
+                created_at: x.created_at,
+            })
+        }
+    }
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(out)
+}
+
+/// Export the active database. Performs blocking disk I/O.
+pub fn export(state: &Mutex<Connection>, path: &Path) -> Result<BackupInfo, String> {
+    let _guard = lock_backup()?;
+    let conn = state
+        .lock()
+        .map_err(|_| "Database sedang sibuk".to_string())?;
+    copy_db(&conn, path)?;
+    info(path)
+}
+/// Determine whether an automatic backup is due based on its most recent file.
+pub fn auto_backup_due(data_dir: &Path) -> bool {
+    backups_dir(data_dir)
+        .ok()
+        .and_then(|dir| fs::read_dir(dir).ok())
+        .and_then(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().starts_with("auto-"))
+                .filter_map(|e| e.metadata().ok()?.modified().ok())
+                .max()
+        })
+        .map(|t| t.elapsed().unwrap_or_default() > std::time::Duration::from_secs(86400))
+        .unwrap_or(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,76 +417,4 @@ mod tests {
         assert_eq!(count_with_prefix("auto-"), 14);
         assert_eq!(count_with_prefix("safety-before-import-"), 5);
     }
-}
-
-/// Create and rotate automatic backups. This operation blocks on disk I/O.
-pub fn create_auto(data_dir: &Path, state: &Mutex<Connection>) -> Result<BackupFile, String> {
-    let _guard = lock_backup()?;
-    let dir = backups_dir(data_dir)?;
-    let path = dir.join(format!("auto-{}.db", stamp()));
-    let c = state
-        .lock()
-        .map_err(|_| "Database sedang sibuk".to_string())?;
-    copy_db(&c, &path)?;
-    let inf = info(&path)?;
-    rotate(&dir, 14)?;
-    Ok(BackupFile {
-        name: path.file_name().unwrap().to_string_lossy().into_owned(),
-        size_bytes: inf.size_bytes,
-        created_at: inf.created_at,
-    })
-}
-pub fn backups_dir(data_dir: &Path) -> Result<PathBuf, String> {
-    let p = data_dir.join("backups");
-    fs::create_dir_all(&p).map_err(|e| e.to_string())?;
-    Ok(p)
-}
-
-pub fn backup_auto_list(data_dir: &Path) -> Result<Vec<BackupFile>, String> {
-    let dir = backups_dir(data_dir)?;
-    let mut out = vec![];
-    for e in fs::read_dir(dir).map_err(|e| e.to_string())? {
-        let e = e.map_err(|e| e.to_string())?;
-        let p = e.path();
-        if p.extension().is_some_and(|x| x == "db")
-            && p.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .starts_with("auto-")
-        {
-            let x = info(&p)?;
-            out.push(BackupFile {
-                name: e.file_name().to_string_lossy().into_owned(),
-                size_bytes: x.size_bytes,
-                created_at: x.created_at,
-            })
-        }
-    }
-    out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    Ok(out)
-}
-
-/// Export the active database. Performs blocking disk I/O.
-pub fn export(state: &Mutex<Connection>, path: &Path) -> Result<BackupInfo, String> {
-    let _guard = lock_backup()?;
-    let conn = state
-        .lock()
-        .map_err(|_| "Database sedang sibuk".to_string())?;
-    copy_db(&conn, path)?;
-    info(path)
-}
-/// Determine whether an automatic backup is due based on its most recent file.
-pub fn auto_backup_due(data_dir: &Path) -> bool {
-    backups_dir(data_dir)
-        .ok()
-        .and_then(|dir| fs::read_dir(dir).ok())
-        .and_then(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| e.file_name().to_string_lossy().starts_with("auto-"))
-                .filter_map(|e| e.metadata().ok()?.modified().ok())
-                .max()
-        })
-        .map(|t| t.elapsed().unwrap_or_default() > std::time::Duration::from_secs(86400))
-        .unwrap_or(true)
 }
