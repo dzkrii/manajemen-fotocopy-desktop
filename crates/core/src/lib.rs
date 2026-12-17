@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use std::{path::PathBuf, sync::Mutex};
 
 pub mod db;
+pub mod backup;
 pub mod services;
 pub mod stock;
 pub mod transactions;
