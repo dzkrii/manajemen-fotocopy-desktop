@@ -1,0 +1,10 @@
+[package]
+name = "fotocopy-app"
+version = "0.1.0"
+edition = "2024"
+description = "Antarmuka desktop Manajemen Fotocopy berbasis Rune"
+
+[dependencies]
+chrono = "0.4"
+rune = { git = "https://github.com/anomalyco/rune", rev = "8389793da430b2373c2d76f155c197057366621a" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "8389793da430b2373c2d76f155c197057366621a", default-features = false }
