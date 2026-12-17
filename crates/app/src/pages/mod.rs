@@ -8,7 +8,7 @@ pub mod riwayat;
 pub mod stok;
 
 use rune::{Color, Cx, El, Icon, Key, KeyEvent, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Callout, CalloutVariant, Kit};
+use rune_kit::Kit;
 
 use crate::AppState;
 use crate::icons;
@@ -174,14 +174,6 @@ pub(crate) fn section_card(t: &ThemeTokens, _k: &Kit) -> El {
         .radius(10.0)
         .fill(t.bg_surface)
         .border(1.0, t.border)
-}
-
-pub(crate) fn placeholder_callout(_t: &ThemeTokens, k: &Kit, detail: &str) -> El {
-    Callout::new()
-        .variant(CalloutVariant::Info)
-        .title("Kerangka UI Fase 1")
-        .description(detail)
-        .build(k)
 }
 
 pub(crate) fn info_row(label: &str, value: &str, t: &ThemeTokens) -> El {
