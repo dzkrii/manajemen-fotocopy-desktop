@@ -9,6 +9,7 @@ use std::{path::PathBuf, sync::Mutex};
 pub mod db;
 pub mod services;
 pub mod stock;
+pub mod transactions;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
