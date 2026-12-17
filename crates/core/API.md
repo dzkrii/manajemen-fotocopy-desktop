@@ -5,7 +5,6 @@ Semua nama di bawah relatif terhadap `fotocopy_core`. Tanda tangan menunjukkan i
 ## Tipe dan kontrak tingkat crate
 
 - `CoreError`: enum `Database(rusqlite::Error)` atau `Io(std::io::Error)`.
-- `App::open(data_dir: impl Into<PathBuf>) -> Result<App, CoreError>` membuat direktori, membuka `fotocopy.db`, dan menjalankan migrasi. Error: I/O atau database. `App` menyimpan koneksi dan direktori secara privat.
 - `Host`: `data_dir(&self) -> Result<PathBuf, CoreError>`, `open_url(&self, url: &str) -> Result<(), CoreError>`, `pick_save_path(&self, suggested_name: &str) -> Result<Option<PathBuf>, CoreError>`. Error ditentukan implementasi host; `None` berarti dialog dibatalkan. Google menerima callback `open_url` secara langsung.
 
 ## `db`

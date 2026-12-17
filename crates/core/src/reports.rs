@@ -111,36 +111,6 @@ pub fn report_range_db(
     })
 }
 
-#[cfg(test)]
-mod range_tests {
-    use super::*;
-    #[test]
-    fn range_has_empty_days_and_rejects_bad_ranges() {
-        let c = rusqlite::Connection::open_in_memory().unwrap();
-        crate::db::initialize(&c).unwrap();
-        let report = report_range_db(&c, "2026-01-01", "2026-01-03").unwrap();
-        assert_eq!(report.transaction_count, 0);
-        assert_eq!(report.revenue, 0);
-        assert_eq!(report.by_day.len(), 3);
-        assert!(report.by_day.iter().all(|d| d.count == 0 && d.total == 0));
-        let (now, _) = crate::db::local_day_bounds("2026-01-01").unwrap();
-        c.execute("INSERT INTO transactions(id,number,total,paid,\"change\",payment_method,status,created_at,updated_at) VALUES('void','VOID',900,900,0,'tunai','batal',?1,?1)",[now]).unwrap();
-        let without_void = report_range_db(&c, "2026-01-01", "2026-01-03").unwrap();
-        assert_eq!(without_void.transaction_count, 0);
-        assert_eq!(without_void.revenue, 0);
-        assert!(
-            report_range_db(&c, "2026-01-02", "2026-01-01")
-                .unwrap_err()
-                .contains("Tanggal awal")
-        );
-        assert!(
-            report_range_db(&c, "2025-01-01", "2026-01-02")
-                .unwrap_err()
-                .contains("366")
-        );
-        assert!(report_range_db(&c, "bad", "2026-01-01").is_err());
-    }
-}
 
 pub fn report_daily_db(c: &rusqlite::Connection, date: &str) -> Result<DailyReport, String> {
     let (start, end) = db::local_day_bounds(date)?;
@@ -197,4 +167,35 @@ pub fn report_daily_db(c: &rusqlite::Connection, date: &str) -> Result<DailyRepo
         by_service,
         low_stock,
     })
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+    #[test]
+    fn range_has_empty_days_and_rejects_bad_ranges() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::initialize(&c).unwrap();
+        let report = report_range_db(&c, "2026-01-01", "2026-01-03").unwrap();
+        assert_eq!(report.transaction_count, 0);
+        assert_eq!(report.revenue, 0);
+        assert_eq!(report.by_day.len(), 3);
+        assert!(report.by_day.iter().all(|d| d.count == 0 && d.total == 0));
+        let (now, _) = crate::db::local_day_bounds("2026-01-01").unwrap();
+        c.execute("INSERT INTO transactions(id,number,total,paid,\"change\",payment_method,status,created_at,updated_at) VALUES('void','VOID',900,900,0,'tunai','batal',?1,?1)",[now]).unwrap();
+        let without_void = report_range_db(&c, "2026-01-01", "2026-01-03").unwrap();
+        assert_eq!(without_void.transaction_count, 0);
+        assert_eq!(without_void.revenue, 0);
+        assert!(
+            report_range_db(&c, "2026-01-02", "2026-01-01")
+                .unwrap_err()
+                .contains("Tanggal awal")
+        );
+        assert!(
+            report_range_db(&c, "2025-01-01", "2026-01-02")
+                .unwrap_err()
+                .contains("366")
+        );
+        assert!(report_range_db(&c, "bad", "2026-01-01").is_err());
+    }
 }
