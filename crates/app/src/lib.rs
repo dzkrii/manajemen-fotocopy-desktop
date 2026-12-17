@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app_ctx;
 pub mod backend;
 pub mod charts;
 pub mod format;
@@ -11,19 +12,26 @@ pub mod pages;
 pub mod theme;
 pub mod widgets;
 
+use std::path::Path;
+use std::sync::Arc;
+
 use rune::{
-    AppSpec, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text,
+    App, AppHandle, AppSpec, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text,
 };
 
+use crate::app_ctx::JobTracker;
+use crate::backend::{Backend, UiError};
 use crate::pages::kasir::KasirState;
 use crate::pages::laporan::LaporanState;
 use crate::pages::layanan::LayananState;
 use crate::pages::pengaturan::PengaturanState;
 use crate::pages::riwayat::RiwayatState;
 use crate::pages::stok::StokState;
-use crate::pages::{NavPage, handle_key, render_active_page};
+use crate::pages::{NavPage, handle_key, navigate_to, on_enter_page, render_active_page};
 use crate::theme::{ThemeId, ThemePreference, ThemeTokens, theme_tokens};
-use crate::widgets::{ConfirmDialog, EmptyState, ErrorBanner, Pager, ToastKind, ToastQueue};
+use crate::widgets::{
+    ConfirmDialog, EmptyState, ErrorBanner, ErrorBannerVariant, Pager, ToastKind, ToastQueue,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WidgetPreview {
@@ -40,6 +48,10 @@ pub struct AppState {
     pub store_address: String,
     pub store_phone: String,
     pub toasts: ToastQueue,
+    pub backend: Option<Arc<Backend>>,
+    pub app_handle: Option<AppHandle<AppState>>,
+    pub db_error: Option<UiError>,
+    pub jobs: JobTracker,
     pub kasir: KasirState,
     pub riwayat: RiwayatState,
     pub layanan: LayananState,
@@ -59,6 +71,10 @@ impl Default for AppState {
             store_address: "Jl. Contoh No. 12, Jakarta".to_string(),
             store_phone: "0812-3456-7890".to_string(),
             toasts: ToastQueue::new(),
+            backend: None,
+            app_handle: None,
+            db_error: None,
+            jobs: JobTracker::default(),
             kasir: KasirState::default(),
             riwayat: RiwayatState::default(),
             layanan: LayananState::default(),
@@ -71,6 +87,15 @@ impl Default for AppState {
 }
 
 impl AppState {
+    /// Konstruktor state dengan [`Backend`] aktif dan [`AppHandle`] untuk pemanggilan pekerjaan latar.
+    pub fn with_backend(backend: Arc<Backend>, handle: AppHandle<AppState>) -> Self {
+        Self {
+            backend: Some(backend),
+            app_handle: Some(handle),
+            ..Self::default()
+        }
+    }
+
     pub fn effective_system_dark(&self, cx_dark: bool) -> bool {
         self.system_dark_override.unwrap_or(cx_dark)
     }
@@ -113,8 +138,7 @@ fn nav_button(page: NavPage, active: bool, t: &ThemeTokens) -> El {
         .hover_fill(if active { t.bg_active } else { t.bg_hover })
         .press_fill(t.bg_active)
         .on_press(move |s: &mut AppState, tx: &mut Tx| {
-            s.active_page = page;
-            tx.instant();
+            navigate_to(s, page, tx);
         })
         .child(icon(page.icon(), 18.0).color(fg))
         .child(
@@ -276,6 +300,26 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let kit = tokens.to_kit();
 
     let mut overlays = Vec::new();
+    if let Some(err) = &s.db_error {
+        let banner = app_ctx::error_banner("db-open-error", "Gagal membuka database", err)
+            .variant(ErrorBannerVariant::Empty)
+            .on_retry(|s: &mut AppState| {
+                if let Some(handle) = s.app_handle.clone() {
+                    app_ctx::open_default_backend_async(handle);
+                }
+            })
+            .build(&tokens, &kit);
+        let screen = col()
+            .key("db-error-screen")
+            .w_full()
+            .h_full()
+            .center()
+            .padding(32.0)
+            .fill(tokens.bg_app)
+            .child(col().w_full().max_w(520.0).child(banner));
+        return rune_kit::root(screen, overlays);
+    }
+
     let page_el = render_active_page(s, cx, &tokens, &kit, &mut overlays);
 
     let mut content = col()
@@ -396,8 +440,69 @@ pub fn app_spec() -> AppSpec<AppState> {
     }
 }
 
+/// Membangun [`App`] dengan backend opsional serta halaman awal opsional.
+pub fn build_app(
+    backend: Option<Result<Arc<Backend>, UiError>>,
+    initial_page: Option<NavPage>,
+) -> App<AppState> {
+    let app = App::new(app_spec());
+    let handle = app.handle();
+    let init_handle = handle.clone();
+    let has_backend = matches!(&backend, Some(Ok(_)));
+
+    let app = app.init(move || {
+        let mut state = match backend {
+            Some(Ok(b)) => AppState::with_backend(b, init_handle),
+            Some(Err(err)) => AppState {
+                app_handle: Some(init_handle),
+                db_error: Some(err),
+                ..AppState::default()
+            },
+            None => AppState {
+                app_handle: Some(init_handle),
+                ..AppState::default()
+            },
+        };
+        if let Some(page) = initial_page {
+            state.active_page = page;
+        }
+        state
+    });
+
+    if has_backend {
+        let ready_handle = handle.clone();
+        app.on_ready(move |_| {
+            ready_handle.update(|s, _| {
+                if s.backend.is_some() {
+                    app_ctx::run_startup(s);
+                    on_enter_page(s, s.active_page);
+                }
+            });
+        })
+    } else {
+        app
+    }
+}
+
+/// Konstruktor untuk pengujian headless dengan [`Backend`] nyata pada folder sementara `dir`.
+pub fn app_with_temp_backend(
+    dir: &Path,
+    initial_page: NavPage,
+) -> Result<(App<AppState>, Arc<Backend>), UiError> {
+    let backend = Arc::new(Backend::open(dir)?);
+    let app = build_app(Some(Ok(Arc::clone(&backend))), Some(initial_page));
+    Ok((app, backend))
+}
+
 pub fn run() {
-    rune::run(app_spec());
+    let is_headless_cli = std::env::args()
+        .any(|arg| matches!(arg.as_str(), "--snap" | "--tree" | "--html" | "--video"));
+    let backend = if is_headless_cli {
+        None
+    } else {
+        Some(Backend::open_default().map(Arc::new))
+    };
+    build_app(backend, None).run();
 }
 
 #[cfg(test)]

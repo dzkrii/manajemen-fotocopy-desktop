@@ -16,6 +16,9 @@ use crate::theme::{
 #[derive(Debug, Default)]
 pub struct PengaturanState {}
 
+/// Memuat data awal Pengaturan saat halaman dibuka.
+pub fn on_enter(_s: &mut AppState) {}
+
 /// Menangani event keyboard di halaman Pengaturan.
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
     false
