@@ -1,0 +1,680 @@
+//! Tampilan halaman Riwayat transaksi: filter tanggal/status, ringkasan, tabel berpaginasi,
+//! modal rincian transaksi, dan dialog konfirmasi pembatalan.
+
+use std::borrow::Cow;
+
+use fotocopy_core::transactions::Transaction;
+use rune::{Align, Cx, El, TextStyle, col, el, row, text};
+use rune_kit::{
+    Badge, BadgeVariant, Button, Callout, DateField, DateOrder, Field, Kit, SegmentedControl,
+    Select, SelectAppearance, SelectOption, Table, TableColumn, TableStyle, Weekday,
+};
+
+use super::{
+    PAGE_SIZE, QuickRange, SummaryMetrics, apply_quick_range, close_detail, confirm_void,
+    date_value_to_ymd, indonesian_date_labels, load_transactions, on_date_filter_changed,
+    on_status_filter_changed, open_detail, payment_method_label_str, quick_range_hint,
+    range_summary_value, request_void, reset_all_filters, split_note_and_void_reason,
+    status_label_str, today_date_value,
+};
+use crate::format::{format_date_time, format_qty, format_rupiah_i64};
+use crate::pages::{body_style, info_row, page_header, section_card, summary_tile};
+use crate::theme::ThemeTokens;
+use crate::widgets::{
+    ConfirmDialog, EmptyState, ErrorBannerVariant, Modal, Pager, PagerMetrics,
+    danger_button_skin, secondary_button_skin,
+};
+use crate::{AppState, app_ctx, icons};
+
+const TABLE_HEADER_HEIGHT: f32 = 36.0;
+const TABLE_ROW_HEIGHT: f32 = 40.0;
+
+fn status_badge(status: &str, k: &Kit) -> El {
+    let variant = if status == "batal" {
+        BadgeVariant::Danger
+    } else {
+        BadgeVariant::Success
+    };
+    Badge::new(status_label_str(status))
+        .variant(variant)
+        .non_live()
+        .build(k)
+}
+
+fn loading_box(key: &str, message: &str, t: &ThemeTokens) -> El {
+    el()
+        .key(key)
+        .role("status")
+        .w_full()
+        .padding(24.0)
+        .center()
+        .radius(8.0)
+        .fill(t.bg_subtle)
+        .border(1.0, t.border)
+        .child(
+            text(message)
+                .font(body_style(13.5, 500.0))
+                .color(t.text_muted),
+        )
+}
+
+fn filter_card(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) -> El {
+    let r = &s.riwayat;
+    let today = today_date_value();
+    let labels = indonesian_date_labels();
+
+    let date_from_el = Field::new()
+        .label("Dari tanggal")
+        .control(
+            DateField::new(&r.date_from)
+                .key("riwayat-date-from")
+                .label("Dari tanggal")
+                .date_order(DateOrder::Dmy)
+                .separator("/")
+                .first_day_of_week(Weekday::Monday)
+                .today(today)
+                .allow_empty(true)
+                .width(None)
+                .labels(labels.clone())
+                .invalid(r.range_error.is_some())
+                .disabled(r.loading)
+                .on_edit(|s: &mut AppState| &mut s.riwayat.date_from)
+                .on_change(|s: &mut AppState, _| on_date_filter_changed(s))
+                .build(k, overlays),
+        )
+        .build(k);
+
+    let date_to_el = Field::new()
+        .label("Sampai tanggal")
+        .control(
+            DateField::new(&r.date_to)
+                .key("riwayat-date-to")
+                .label("Sampai tanggal")
+                .date_order(DateOrder::Dmy)
+                .separator("/")
+                .first_day_of_week(Weekday::Monday)
+                .today(today)
+                .allow_empty(true)
+                .width(None)
+                .labels(labels)
+                .invalid(r.range_error.is_some())
+                .disabled(r.loading)
+                .on_edit(|s: &mut AppState| &mut s.riwayat.date_to)
+                .on_change(|s: &mut AppState, _| on_date_filter_changed(s))
+                .build(k, overlays),
+        )
+        .build(k);
+
+    let status_options = [
+        SelectOption::new("all", "Semua status"),
+        SelectOption::new("selesai", "Selesai"),
+        SelectOption::new("batal", "Batal"),
+    ];
+    let status_el = Field::new()
+        .label("Status")
+        .control(
+            Select::options("riwayat-status-select", status_options)
+                .label("Filter status transaksi")
+                .appearance(SelectAppearance::Field)
+                .fill()
+                .current(Some(r.status.id()))
+                .open_state(&r.status_select, |s: &mut AppState| &mut s.riwayat.status_select)
+                .disabled(r.loading)
+                .on_choose(|s: &mut AppState, id, _| on_status_filter_changed(s, id))
+                .build(k, overlays),
+        )
+        .build(k);
+
+    let quick_selected = match r.active_quick_range() {
+        QuickRange::Today => Some(0),
+        QuickRange::SevenDays => Some(1),
+        QuickRange::All => Some(2),
+        QuickRange::Custom => None,
+    };
+    let quick_control = col()
+        .gap(8.0)
+        .child(
+            text("Rentang cepat")
+                .font(TextStyle {
+                    line_height: k.text_size(16.0),
+                    ..k.ty.ui_medium
+                })
+                .color(k.c.text_base),
+        )
+        .child(
+            SegmentedControl::new(&["Hari ini", "7 hari", "Semua"], quick_selected)
+                .key("riwayat-quick-range")
+                .segment_key(0, "riwayat-range-today")
+                .segment_key(1, "riwayat-range-7days")
+                .segment_key(2, "riwayat-range-all")
+                .label("Pilihan rentang cepat")
+                .fit()
+                .on_pick(|s: &mut AppState, idx, _| {
+                    let preset = match idx {
+                        0 => QuickRange::Today,
+                        1 => QuickRange::SevenDays,
+                        _ => QuickRange::All,
+                    };
+                    apply_quick_range(s, preset);
+                })
+                .build(k),
+        );
+
+    let mut card = section_card(t, k)
+        .key("riwayat-filter-card")
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .items_end()
+                .child(col().grow(1.0).min_w(0.0).child(date_from_el))
+                .child(col().grow(1.0).min_w(0.0).child(date_to_el))
+                .child(col().grow(1.0).min_w(0.0).child(status_el))
+                .child(quick_control),
+        );
+
+    if let Some(err) = &r.range_error {
+        card = card.child(
+            text(err)
+                .key("riwayat-range-error")
+                .role("alert")
+                .font(body_style(12.5, 500.0))
+                .color(t.danger)
+                .wrap(),
+        );
+    }
+
+    card
+}
+
+fn summary_cards(s: &AppState, t: &ThemeTokens) -> El {
+    let r = &s.riwayat;
+    let metrics = SummaryMetrics::compute(&r.transactions);
+    let range_text = range_summary_value(r.date_from.value(), r.date_to.value());
+    let range_hint = quick_range_hint(r.active_quick_range());
+
+    let count_hint = if r.loading && !r.loaded_once {
+        "Memuat data lokal…".to_string()
+    } else if metrics.void_count > 0 {
+        format!("{} selesai • {} batal", metrics.completed_count, metrics.void_count)
+    } else {
+        format!("{} selesai", metrics.completed_count)
+    };
+
+    row()
+        .key("riwayat-summary-row")
+        .w_full()
+        .gap(12.0)
+        .child(summary_tile("Rentang tanggal", &range_text, range_hint, t))
+        .child(summary_tile(
+            "Total transaksi",
+            &format!("{} transaksi", metrics.total_count),
+            &count_hint,
+            t,
+        ))
+        .child(summary_tile(
+            "Omzet periode",
+            &format_rupiah_i64(metrics.revenue),
+            "Hanya transaksi selesai",
+            t,
+        ))
+}
+
+fn customer_display(trx: &Transaction) -> &str {
+    trx.customer_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("Pelanggan umum")
+}
+
+fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
+    let r = &s.riwayat;
+
+    let mut header_trailing = row().gap(8.0).items_center();
+    if r.loading && r.loaded_once {
+        header_trailing = header_trailing.child(
+            text("Memuat…")
+                .key("riwayat-reloading-status")
+                .role("status")
+                .font(body_style(12.5, 500.0))
+                .color(t.text_muted),
+        );
+    }
+    header_trailing = header_trailing.child(
+        Badge::new(format!("{} transaksi", r.transactions.len()))
+            .variant(BadgeVariant::Neutral)
+            .non_live()
+            .build(k),
+    );
+
+    let mut card = section_card(t, k)
+        .key("riwayat-list-card")
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(12.0)
+                .child(
+                    text("Daftar Transaksi")
+                        .font(body_style(16.0, 700.0))
+                        .color(t.text_primary),
+                )
+                .child(header_trailing),
+        );
+
+    if let Some(err) = &r.load_error {
+        return card.child(
+            app_ctx::error_banner("riwayat-error", "Gagal memuat riwayat transaksi", err)
+                .variant(ErrorBannerVariant::Empty)
+                .on_retry(|s: &mut AppState| load_transactions(s))
+                .build(t, k),
+        );
+    }
+
+    if r.loading && r.transactions.is_empty() {
+        return card.child(loading_box(
+            "riwayat-loading",
+            "Memuat riwayat transaksi…",
+            t,
+        ));
+    }
+
+    if r.transactions.is_empty() {
+        let reset_btn = Button::new("Tampilkan semua transaksi")
+            .skin(secondary_button_skin(t, k))
+            .on_press(|s: &mut AppState| reset_all_filters(s))
+            .build(k)
+            .key("riwayat-empty-reset-btn");
+
+        return card.child(
+            EmptyState::new("Belum ada transaksi")
+                .key("riwayat-empty")
+                .description(
+                    "Tidak ada transaksi yang sesuai dengan rentang tanggal atau filter status ini.",
+                )
+                .action(reset_btn)
+                .build(t),
+        );
+    }
+
+    let metrics = PagerMetrics::compute(r.page, r.transactions.len(), PAGE_SIZE);
+    let visible_len = metrics.range().len();
+    let offset = metrics.range().start;
+    let table_height = TABLE_HEADER_HEIGHT + (visible_len as f32 * TABLE_ROW_HEIGHT) + 2.0;
+
+    let style = TableStyle {
+        header_height: TABLE_HEADER_HEIGHT,
+        row_height: TABLE_ROW_HEIGHT,
+        ..TableStyle::from_kit(k)
+    };
+
+    let kit = k.clone();
+    let table_el = Table::new(
+        |s: &AppState| &s.riwayat.table,
+        |s: &mut AppState| &mut s.riwayat.table,
+        move |s: &AppState| {
+            let m = PagerMetrics::compute(s.riwayat.page, s.riwayat.transactions.len(), PAGE_SIZE);
+            m.range().len()
+        },
+        move |s: &AppState, i| {
+            let m = PagerMetrics::compute(s.riwayat.page, s.riwayat.transactions.len(), PAGE_SIZE);
+            let idx = m.range().start + i;
+            Cow::Borrowed(s.riwayat.transactions[idx].id.as_str())
+        },
+    )
+    .name("Daftar transaksi")
+    .style(style)
+    .zebra(true)
+    .column(
+        TableColumn::new("number", "Nomor")
+            .width(156.0)
+            .min(130.0)
+            .row_header(true),
+    )
+    .column(TableColumn::new("time", "Waktu").width(142.0).min(120.0))
+    .column(TableColumn::new("customer", "Pelanggan").flex(1.4).min(130.0))
+    .column(TableColumn::new("method", "Metode").width(90.0).min(72.0))
+    .column(
+        TableColumn::new("total", "Total")
+            .width(120.0)
+            .min(96.0)
+            .align(Align::End),
+    )
+    .column(TableColumn::new("status", "Status").width(96.0).min(80.0))
+    .cell(move |s: &AppState, i, col_id| {
+        let trx = &s.riwayat.transactions[offset + i];
+        match col_id {
+            "number" => rune_kit::Cell::text(&trx.number).mono(),
+            "time" => rune_kit::Cell::text(format_date_time(&trx.created_at)),
+            "customer" => rune_kit::Cell::text(customer_display(trx)),
+            "method" => rune_kit::Cell::text(payment_method_label_str(&trx.payment_method)),
+            "total" => rune_kit::Cell::text(format_rupiah_i64(trx.total)).mono(),
+            _ => rune_kit::Cell::el(status_badge(&trx.status, &kit))
+                .label(status_label_str(&trx.status))
+                .fit_width(72.0),
+        }
+    })
+    .row(move |s: &AppState, i, row_el| {
+        let trx = &s.riwayat.transactions[offset + i];
+        if trx.status == "batal" {
+            row_el.opacity(0.75)
+        } else {
+            row_el
+        }
+    })
+    .on_select(|s: &mut AppState, id, _| open_detail(s, id))
+    .on_open(|s: &mut AppState, id, _| open_detail(s, id))
+    .build(s, k)
+    .h(table_height);
+
+    card = card.child(
+        col()
+            .w_full()
+            .radius(8.0)
+            .clip_rounded(8.0)
+            .border(1.0, t.border)
+            .child(table_el),
+    );
+
+    if let Some(pager) = Pager::new(
+        "riwayat-pager",
+        metrics.page,
+        r.transactions.len(),
+        PAGE_SIZE,
+        "transaksi",
+    )
+    .on_page(|s: &mut AppState, next_page, _| s.riwayat.page = next_page)
+    .build(t, k)
+    {
+        card = card.child(pager);
+    }
+
+    card
+}
+
+fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
+    let r = &s.riwayat;
+    if !r.detail_open {
+        return;
+    }
+
+    let title = r
+        .selected_detail
+        .as_ref()
+        .map(|trx| format!("Detail {}", trx.number))
+        .unwrap_or_else(|| "Detail transaksi".to_string());
+
+    let mut modal = Modal::new("riwayat-detail-modal", title)
+        .open(true)
+        .width(620.0)
+        .body_scrollable(true)
+        .show_close_button(true)
+        .close_on_backdrop(true)
+        .on_close(|s: &mut AppState| close_detail(s));
+
+    let mut footer = row().gap(8.0).items_center();
+
+    if r.detail_loading {
+        modal = modal.child(loading_box(
+            "riwayat-detail-loading",
+            "Memuat rincian transaksi…",
+            t,
+        ));
+    } else if let Some(err) = &r.detail_error {
+        let retry_id = r.selected_id.clone();
+        modal = modal.child(
+            app_ctx::error_banner(
+                "riwayat-detail-error",
+                "Gagal memuat rincian transaksi",
+                err,
+            )
+            .variant(ErrorBannerVariant::Inline)
+            .on_retry(move |s: &mut AppState| {
+                if let Some(id) = &retry_id {
+                    let id = id.clone();
+                    open_detail(s, &id);
+                }
+            })
+            .build(t, k),
+        );
+    } else if let Some(trx) = &r.selected_detail {
+        let (clean_note, void_reason) = split_note_and_void_reason(trx.note.as_deref());
+
+        let header_meta = row()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap(12.0)
+            .pb(12.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+            .child(
+                col()
+                    .gap(2.0)
+                    .child(
+                        text(&trx.number)
+                            .font(body_style(15.0, 700.0))
+                            .color(t.text_primary),
+                    )
+                    .child(
+                        text(format_date_time(&trx.created_at))
+                            .font(body_style(12.5, 400.0))
+                            .color(t.text_muted),
+                    ),
+            )
+            .child(status_badge(&trx.status, k));
+
+        modal = modal.child(header_meta);
+
+        if trx.status == "batal" {
+            let reason_text = void_reason.unwrap_or("Tidak ada alasan pembatalan tercatat.");
+            modal = modal.child(
+                Callout::danger()
+                    .title("Transaksi dibatalkan")
+                    .description(reason_text)
+                    .wrap_anywhere()
+                    .build(k)
+                    .key("riwayat-detail-void-reason"),
+            );
+        }
+
+        let mut meta_card = col()
+            .w_full()
+            .px(14.0)
+            .py(6.0)
+            .radius(8.0)
+            .fill(t.bg_subtle)
+            .border(1.0, t.border)
+            .child(info_row("Pelanggan", customer_display(trx), t))
+            .child(info_row(
+                "Metode bayar",
+                payment_method_label_str(&trx.payment_method),
+                t,
+            ));
+
+        if let Some(note) = clean_note {
+            meta_card = meta_card.child(info_row("Catatan", note, t));
+        }
+        modal = modal.child(meta_card);
+
+        let mut items_section = col().w_full().gap(8.0).child(
+            text("Daftar layanan")
+                .font(body_style(13.5, 600.0))
+                .color(t.text_secondary),
+        );
+
+        let items = trx.items.as_deref().unwrap_or(&[]);
+        if items.is_empty() {
+            items_section = items_section.child(
+                text("Rincian item tidak tersedia.")
+                    .font(body_style(12.5, 400.0))
+                    .color(t.text_muted),
+            );
+        } else {
+            let item_rows = col()
+                .key("riwayat-detail-items")
+                .w_full()
+                .radius(8.0)
+                .fill(t.bg_subtle)
+                .border(1.0, t.border)
+                .children(items.iter().enumerate().map(|(idx, item)| {
+                    let is_last = idx + 1 == items.len();
+                    let mut r = row()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .gap(12.0)
+                        .px(14.0)
+                        .py(10.0);
+                    if !is_last {
+                        r = r.border_sides([0.0, 0.0, 1.0, 0.0], t.border);
+                    }
+                    r.child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text(&item.name_snapshot)
+                                    .font(body_style(13.5, 600.0))
+                                    .color(t.text_primary)
+                                    .wrap(),
+                            )
+                            .child(
+                                text(format!(
+                                    "{} {} × {}",
+                                    format_qty(Some(item.qty as f64), 0),
+                                    item.unit_snapshot,
+                                    format_rupiah_i64(item.unit_price),
+                                ))
+                                .font(body_style(12.0, 400.0))
+                                .color(t.text_muted),
+                            ),
+                    )
+                    .child(
+                        text(format_rupiah_i64(item.subtotal))
+                            .font(body_style(13.5, 600.0))
+                            .color(t.text_primary),
+                    )
+                }));
+            items_section = items_section.child(item_rows);
+        }
+        modal = modal.child(items_section);
+
+        let totals_card = col()
+            .w_full()
+            .px(14.0)
+            .py(6.0)
+            .radius(8.0)
+            .fill(t.bg_subtle)
+            .border(1.0, t.border)
+            .child(info_row("Total", &format_rupiah_i64(trx.total), t))
+            .child(info_row("Dibayar", &format_rupiah_i64(trx.paid), t))
+            .child(info_row("Kembalian", &format_rupiah_i64(trx.change), t));
+        modal = modal.child(totals_card);
+
+        if trx.status == "selesai" {
+            let trx_for_void = trx.clone();
+            footer = footer.child(
+                Button::new("Batalkan transaksi")
+                    .skin(danger_button_skin(t, k))
+                    .on_press(move |s: &mut AppState| request_void(s, trx_for_void.clone()))
+                    .build(k)
+                    .key("riwayat-detail-void-btn"),
+            );
+        }
+    }
+
+    footer = footer.child(
+        Button::new("Tutup")
+            .skin(secondary_button_skin(t, k))
+            .on_press(|s: &mut AppState| close_detail(s))
+            .build(k)
+            .key("riwayat-detail-close-btn"),
+    );
+
+    modal.footer(footer).build(k, overlays);
+}
+
+fn void_confirm_dialog(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
+    let r = &s.riwayat;
+    let (title, message) = match &r.void_target {
+        Some(trx) => (
+            format!("Batalkan {}?", trx.number),
+            format!(
+                "Transaksi {} senilai {} akan diubah menjadi batal dan stok yang terpakai akan dikembalikan.",
+                trx.number,
+                format_rupiah_i64(trx.total),
+            ),
+        ),
+        None => ("Batalkan transaksi?".to_string(), String::new()),
+    };
+
+    ConfirmDialog::new("riwayat-confirm-void", title, message)
+        .open(r.void_target.is_some())
+        .danger(true)
+        .busy(r.void_busy)
+        .confirm_label("Batalkan transaksi")
+        .cancel_label("Kembali")
+        .reason_label("Alasan pembatalan (opsional)")
+        .reason_placeholder("Contoh: salah input jumlah / pelanggan batal")
+        .with_reason(&r.void_reason, |s: &mut AppState| &mut s.riwayat.void_reason)
+        .on_confirm(|s: &mut AppState| confirm_void(s))
+        .on_cancel(|s: &mut AppState| {
+            if !s.riwayat.void_busy {
+                s.riwayat.void_target = None;
+            }
+        })
+        .build(t, k, overlays);
+}
+
+/// Merender seluruh halaman Riwayat transaksi.
+pub fn render(
+    s: &AppState,
+    _cx: &mut Cx<AppState>,
+    t: &ThemeTokens,
+    k: &Kit,
+    overlays: &mut Vec<El>,
+) -> El {
+    let r = &s.riwayat;
+    let _ = date_value_to_ymd;
+
+    // Modal detail dirender sebelum ConfirmDialog agar ConfirmDialog selalu berada di lapisan paling atas.
+    detail_modal(s, t, k, overlays);
+    void_confirm_dialog(s, t, k, overlays);
+
+    let reload_btn = Button::new("Muat ulang")
+        .skin(secondary_button_skin(t, k))
+        .icon(&icons::REFRESH)
+        .disabled(r.loading || s.backend.is_none())
+        .on_press(|s: &mut AppState| load_transactions(s))
+        .build(k)
+        .key("riwayat-reload-btn");
+
+    col()
+        .key("page-riwayat")
+        .w_full()
+        .gap(20.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(16.0)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(page_header(
+                            "Riwayat transaksi",
+                            "Daftar transaksi kasir, rincian item, dan pembatalan transaksi.",
+                            t,
+                        )),
+                )
+                .child(reload_btn),
+        )
+        .child(filter_card(s, t, k, overlays))
+        .child(summary_cards(s, t))
+        .child(transactions_card(s, t, k))
+}
