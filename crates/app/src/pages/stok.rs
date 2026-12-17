@@ -3,8 +3,8 @@ use crate::format::{StockMovementType, format_date_time, format_qty, movement_ty
 use crate::pages::{body_style, info_row, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
-    EmptyState, ErrorBanner, Modal, Pager, PagerMetrics, danger_button_skin, primary_button_skin,
-    secondary_button_skin,
+    ConfirmDialog, EmptyState, ErrorBanner, Modal, Pager, PagerMetrics, danger_button_skin,
+    primary_button_skin, secondary_button_skin,
 };
 use crate::{AppState, app_ctx, backend::UiError, icons};
 use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput, StockMovement};
@@ -103,6 +103,10 @@ pub struct StokState {
     pub history_error: Option<UiError>,
     pub history_page: usize,
     pub history_table: TableState,
+
+    // Dialog konfirmasi hapus stok
+    pub delete_target: Option<StockItem>,
+    pub delete_busy: bool,
 }
 
 impl StokState {
@@ -1058,6 +1062,75 @@ fn render_history_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut V
 
 pub fn open_delete(s: &mut AppState, item: &StockItem) {
     s.stok.active_item_id = Some(item.id.clone());
+    s.stok.delete_target = Some(item.clone());
+    s.stok.delete_busy = false;
+}
+
+pub fn confirm_delete(s: &mut AppState) {
+    let Some(target) = s.stok.delete_target.clone() else {
+        return;
+    };
+    if s.stok.delete_busy {
+        return;
+    }
+    if s.backend.is_none() {
+        s.stok.delete_target = None;
+        return;
+    }
+    s.stok.delete_busy = true;
+    let id = target.id;
+    let name = target.name;
+    let started = app_ctx::run_job(
+        s,
+        "stok.delete",
+        move |b| b.stock_delete(id),
+        move |s, tx, res| {
+            s.stok.delete_busy = false;
+            match res {
+                Ok(()) => {
+                    s.toasts.success("Item stok dihapus", Some(name), tx);
+                    s.stok.delete_target = None;
+                    load(s);
+                }
+                Err(err) => {
+                    app_ctx::toast_error(s, tx, "Gagal menghapus item stok", &err);
+                }
+            }
+            true
+        },
+    );
+    if !started {
+        s.stok.delete_busy = false;
+    }
+}
+
+fn render_delete_dialog(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
+    let state = &s.stok;
+    let target = state.delete_target.as_ref();
+    let title = target.map_or_else(
+        || "Hapus barang?".to_string(),
+        |item| format!("Hapus \"{}\"?", item.name),
+    );
+    let message = target.map_or_else(String::new, |item| {
+        format!(
+            "Barang \"{}\" akan dihapus dari daftar stok aktif dan tidak lagi berkurang otomatis saat transaksi baru. Riwayat pergerakan lama tetap tersimpan.",
+            item.name
+        )
+    });
+
+    ConfirmDialog::new("stok-delete-confirm", title, message)
+        .open(target.is_some())
+        .danger(true)
+        .busy(state.delete_busy)
+        .confirm_label("Hapus barang")
+        .cancel_label("Batal")
+        .on_confirm(|s: &mut AppState| confirm_delete(s))
+        .on_cancel(|s: &mut AppState| {
+            if !s.stok.delete_busy {
+                s.stok.delete_target = None;
+            }
+        })
+        .build(t, k, overlays);
 }
 
 fn action_cell(item: &StockItem, t: &ThemeTokens, k: &Kit) -> El {
@@ -1116,6 +1189,7 @@ pub fn view(
     render_item_modal(s, t, k, overlays);
     render_move_modal(s, t, k, overlays);
     render_history_modal(s, t, k, overlays);
+    render_delete_dialog(s, t, k, overlays);
     let state = &s.stok;
     let mut card = section_card(t, k);
     let low = state.items.iter().filter(|item| item.is_low).count();
