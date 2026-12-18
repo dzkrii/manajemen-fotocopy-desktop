@@ -93,6 +93,8 @@ fn seed_service_and_stock(backend: &Backend) -> (String, String) {
 
 fn dummy_trx(id: &str, total: i64, status: &str) -> Transaction {
     Transaction {
+            pass_through: 0,
+            transfers: None,
         id: id.to_string(),
         number: format!("TRX-20260615-{id}"),
         total,
@@ -196,6 +198,7 @@ fn headless_riwayat_filter_tanggal_tetap_dan_status() {
 
     let trx_june = backend
         .transaction_create(CreateInput {
+            transfers: vec![],
             customer_name: Some("Andi".to_string()),
             note: None,
             payment_method: "tunai".to_string(),
@@ -208,6 +211,7 @@ fn headless_riwayat_filter_tanggal_tetap_dan_status() {
         .unwrap();
     let trx_jan = backend
         .transaction_create(CreateInput {
+            transfers: vec![],
             customer_name: Some("Budi".to_string()),
             note: None,
             payment_method: "qris".to_string(),
@@ -295,6 +299,7 @@ fn headless_riwayat_detail_dan_batalkan_mengembalikan_stok() {
 
     let trx = backend
         .transaction_create(CreateInput {
+            transfers: vec![],
             customer_name: Some("Siti Aminah".to_string()),
             note: Some("Jilid rapi".to_string()),
             payment_method: "tunai".to_string(),
@@ -398,6 +403,7 @@ fn headless_riwayat_paginasi_dua_puluh_per_halaman() {
     for idx in 1..=25 {
         backend
             .transaction_create(CreateInput {
+            transfers: vec![],
                 customer_name: Some(format!("Pelanggan {idx:02}")),
                 note: None,
                 payment_method: "tunai".to_string(),
@@ -443,6 +449,7 @@ fn headless_riwayat_hasil_usang_filter_diabaikan() {
 
     let trx_real = backend
         .transaction_create(CreateInput {
+            transfers: vec![],
             customer_name: Some("Nyata".to_string()),
             note: None,
             payment_method: "tunai".to_string(),
@@ -543,6 +550,7 @@ fn headless_riwayat_date_field_berlokalisasi_indonesia_dan_pilih_kalender() {
 
     let trx = backend
         .transaction_create(CreateInput {
+            transfers: vec![],
             customer_name: Some("Dewi".to_string()),
             note: None,
             payment_method: "transfer".to_string(),
@@ -613,6 +621,8 @@ fn sample_transactions_for_snapshot() -> Vec<Transaction> {
     ];
     vec![
         Transaction {
+            pass_through: 0,
+            transfers: None,
             id: "trx-001".to_string(),
             number: "TRX-20261217-0004".to_string(),
             total: 45_000,
@@ -627,6 +637,8 @@ fn sample_transactions_for_snapshot() -> Vec<Transaction> {
             items: Some(items),
         },
         Transaction {
+            pass_through: 0,
+            transfers: None,
             id: "trx-002".to_string(),
             number: "TRX-20261217-0003".to_string(),
             total: 18_000,
@@ -641,6 +653,8 @@ fn sample_transactions_for_snapshot() -> Vec<Transaction> {
             items: None,
         },
         Transaction {
+            pass_through: 0,
+            transfers: None,
             id: "trx-003".to_string(),
             number: "TRX-20261217-0002".to_string(),
             total: 12_000,

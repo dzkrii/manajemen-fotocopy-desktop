@@ -194,6 +194,7 @@ impl KasirCart {
             }
         };
         Some(CreateInput {
+            transfers: vec![],
             customer_name: optional(&self.customer_name),
             note: optional(&self.note),
             payment_method: self.payment_method().into(),
@@ -316,6 +317,8 @@ mod tests {
     }
     fn transaction() -> Transaction {
         Transaction {
+            pass_through: 0,
+            transfers: None,
             id: "tx-1".into(),
             number: "TRX-20261206-0001".into(),
             total: 3000,

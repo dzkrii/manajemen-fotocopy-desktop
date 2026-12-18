@@ -38,6 +38,7 @@
         transactions::transaction_create_db(
             c,
             transactions::CreateInput {
+            transfers: vec![],
                 customer_name: None,
                 note: None,
                 payment_method: method.into(),

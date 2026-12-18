@@ -38,6 +38,7 @@ fn transaksi_laporan_dan_cadangan() {
         .unwrap();
     backend
         .transaction_create(CreateInput {
+            transfers: vec![],
             customer_name: None,
             note: None,
             payment_method: "tunai".into(),

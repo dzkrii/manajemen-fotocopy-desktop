@@ -259,6 +259,8 @@ mod tests {
     }
     fn tx(id: &str, stamp: &str, status: &str) -> Transaction {
         Transaction {
+            pass_through: 0,
+            transfers: None,
             id: id.into(),
             number: format!("TRX-{id}"),
             total: 10000,

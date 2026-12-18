@@ -1401,6 +1401,8 @@ mod tests {
                     seq += 1;
                     let stamp = format!("{date}T{hour:02}:15:00+07:00");
                     txs.push(Transaction {
+            pass_through: 0,
+            transfers: None,
                         id: format!("tx-{seq}"),
                         number: format!("TRX-{seq:04}"),
                         total: 50_000,
@@ -1420,6 +1422,8 @@ mod tests {
         for b in 0..2 {
             let stamp = format!("2026-12-1{}T11:00:00+07:00", 4 + b);
             txs.push(Transaction {
+            pass_through: 0,
+            transfers: None,
                 id: format!("void-{b}"),
                 number: format!("TRX-VOID-{b}"),
                 total: 25_000,
@@ -1437,6 +1441,8 @@ mod tests {
         s.laporan.range_txs = txs;
         s.laporan.prev_range_txs = (0..4)
             .map(|i| Transaction {
+            pass_through: 0,
+            transfers: None,
                 id: format!("pvoid-{i}"),
                 number: format!("TRX-PV-{i}"),
                 total: 25_000,
