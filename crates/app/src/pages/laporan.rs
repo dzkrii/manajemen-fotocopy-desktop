@@ -1125,6 +1125,7 @@ mod tests {
                     release_rx.recv().unwrap();
                     Ok(RangeJobPayload {
                         report: RangeReport {
+                            transfer_count: 0, transfer_volume: 0, transfer_fee_total: 0,
                             date_from: "2026-12-01".into(),
                             date_to: "2026-12-01".into(),
                             transaction_count: 99,
@@ -1339,6 +1340,7 @@ mod tests {
             },
         ];
         s.laporan.range_report = Some(RangeReport {
+                            transfer_count: 0, transfer_volume: 0, transfer_fee_total: 0,
             date_from: "2026-12-11".into(),
             date_to: "2026-12-17".into(),
             transaction_count: 68,
@@ -1367,6 +1369,7 @@ mod tests {
             ],
         });
         s.laporan.prev_range_report = Some(RangeReport {
+                            transfer_count: 0, transfer_volume: 0, transfer_fee_total: 0,
             date_from: "2026-12-04".into(),
             date_to: "2026-12-10".into(),
             transaction_count: 58,
@@ -1498,6 +1501,7 @@ mod tests {
         empty_state.laporan.range_loaded_once = true;
         empty_state.laporan.range_tx_loaded = true;
         empty_state.laporan.range_report = Some(RangeReport {
+                            transfer_count: 0, transfer_volume: 0, transfer_fee_total: 0,
             date_from: "2026-12-11".into(),
             date_to: "2026-12-17".into(),
             transaction_count: 0,
