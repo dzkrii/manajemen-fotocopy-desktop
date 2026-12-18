@@ -851,17 +851,18 @@ fn sample_transactions_for_snapshot() -> Vec<Transaction> {
     ]
 }
 
-fn save_snapshot(
+fn save_snapshot_sized(
     out_dir: &std::path::Path,
     filename: &str,
     theme: ThemeId,
+    size: (f32, f32),
     setup: impl FnOnce(&mut AppState) + 'static,
 ) {
     let app = crate::build_app(None, Some(NavPage::Riwayat));
     let mut stepper = app
         .headless_stepper(
             rune::tooling::HeadlessStepperConfig::default()
-                .size(1160.0, 820.0)
+                .size(size.0, size.1)
                 .scale(1.0),
         )
         .expect("headless stepper tersedia");
@@ -880,6 +881,171 @@ fn save_snapshot(
         .expect("encode png berhasil");
     std::fs::write(out_dir.join(filename), png).expect("tulis file png");
     let _ = stepper.finish();
+}
+
+fn save_snapshot(
+    out_dir: &std::path::Path,
+    filename: &str,
+    theme: ThemeId,
+    setup: impl FnOnce(&mut AppState) + 'static,
+) {
+    save_snapshot_sized(out_dir, filename, theme, (1160.0, 820.0), setup);
+}
+
+fn sample_transfer_transactions_for_snapshot() -> Vec<Transaction> {
+    use fotocopy_core::transactions::TransferEntry;
+    let items = vec![
+        fotocopy_core::transactions::Item {
+            id: "itm-trf-1".to_string(),
+            transaction_id: "trx-trf-001".to_string(),
+            service_id: "srv-1".to_string(),
+            name_snapshot: "Fotocopy A4 BW".to_string(),
+            unit_snapshot: "lembar".to_string(),
+            qty: 20,
+            unit_price: 500,
+            subtotal: 10_000,
+        },
+    ];
+    let transfers = vec![
+        TransferEntry {
+            id: "trf-1".to_string(),
+            transaction_id: "trx-trf-001".to_string(),
+            kind: "transfer_bank".to_string(),
+            amount: 250_000,
+            fee: 5_000,
+            note: Some("BCA an. Budi Santoso".to_string()),
+        },
+        TransferEntry {
+            id: "trf-2".to_string(),
+            transaction_id: "trx-trf-001".to_string(),
+            kind: "topup_ewallet".to_string(),
+            amount: 50_000,
+            fee: 2_500,
+            note: Some("GoPay 0812-3456-7890".to_string()),
+        },
+    ];
+    vec![
+        Transaction {
+            id: "trx-trf-001".to_string(),
+            number: "TRX-20261217-0005".to_string(),
+            total: 317_500,
+            pass_through: 300_000,
+            paid: 320_000,
+            change: 2_500,
+            payment_method: "tunai".to_string(),
+            customer_name: Some("Budi Santoso".to_string()),
+            note: Some("Sekalian cetak nota".to_string()),
+            status: "selesai".to_string(),
+            created_at: "2026-12-17T03:45:00Z".to_string(),
+            updated_at: "2026-12-17T03:45:00Z".to_string(),
+            items: Some(items),
+            transfers: Some(transfers),
+        },
+        Transaction {
+            id: "trx-trf-002".to_string(),
+            number: "TRX-20261217-0004".to_string(),
+            total: 103_000,
+            pass_through: 100_000,
+            paid: 103_000,
+            change: 0,
+            payment_method: "qris".to_string(),
+            customer_name: Some("Siti Rahmawati".to_string()),
+            note: None,
+            status: "selesai".to_string(),
+            created_at: "2026-12-17T02:40:00Z".to_string(),
+            updated_at: "2026-12-17T02:40:00Z".to_string(),
+            items: Some(vec![]),
+            transfers: Some(vec![TransferEntry {
+                id: "trf-3".to_string(),
+                transaction_id: "trx-trf-002".to_string(),
+                kind: "tarik_tunai".to_string(),
+                amount: 100_000,
+                fee: 3_000,
+                note: None,
+            }]),
+        },
+        Transaction {
+            id: "trx-trf-003".to_string(),
+            number: "TRX-20261217-0003".to_string(),
+            total: 18_000,
+            pass_through: 0,
+            paid: 20_000,
+            change: 2_000,
+            payment_method: "tunai".to_string(),
+            customer_name: Some("Andi Wijaya".to_string()),
+            note: None,
+            status: "selesai".to_string(),
+            created_at: "2026-12-17T02:10:00Z".to_string(),
+            updated_at: "2026-12-17T02:10:00Z".to_string(),
+            items: None,
+            transfers: None,
+        },
+        Transaction {
+            id: "trx-trf-004".to_string(),
+            number: "TRX-20261217-0002".to_string(),
+            total: 52_500,
+            pass_through: 50_000,
+            paid: 52_500,
+            change: 0,
+            payment_method: "transfer".to_string(),
+            customer_name: None,
+            note: Some(" | Alasan batal: Salah tujuan rekening".to_string()),
+            status: "batal".to_string(),
+            created_at: "2026-12-17T01:55:00Z".to_string(),
+            updated_at: "2026-12-17T02:00:00Z".to_string(),
+            items: None,
+            transfers: None,
+        },
+    ]
+}
+
+#[test]
+#[ignore = "menghasilkan tangkapan layar headless transfer Riwayat ke docs/rune-spike/transfer-riwayat-laporan"]
+fn render_transfer_riwayat_screenshots() {
+    let out_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/rune-spike/transfer-riwayat-laporan");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    for (w, suffix) in [(1280.0_f32, "1280"), (700.0_f32, "700")] {
+        save_snapshot_sized(
+            &out_dir,
+            &format!("riwayat-daftar-terang-{suffix}.png"),
+            ThemeId::Terang,
+            (w, 860.0),
+            |s| {
+                s.riwayat.transactions = sample_transfer_transactions_for_snapshot();
+            },
+        );
+        save_snapshot_sized(
+            &out_dir,
+            &format!("riwayat-detail-terang-{suffix}.png"),
+            ThemeId::Terang,
+            (w, 860.0),
+            |s| {
+                let list = sample_transfer_transactions_for_snapshot();
+                let detail = list[0].clone();
+                s.riwayat.transactions = list;
+                s.riwayat.selected_id = Some(detail.id.clone());
+                s.riwayat.selected_detail = Some(detail);
+                s.riwayat.detail_open = true;
+            },
+        );
+    }
+
+    save_snapshot_sized(
+        &out_dir,
+        "riwayat-detail-gelap-1280.png",
+        ThemeId::Gelap,
+        (1280.0, 860.0),
+        |s| {
+            let list = sample_transfer_transactions_for_snapshot();
+            let detail = list[0].clone();
+            s.riwayat.transactions = list;
+            s.riwayat.selected_id = Some(detail.id.clone());
+            s.riwayat.selected_detail = Some(detail);
+            s.riwayat.detail_open = true;
+        },
+    );
 }
 
 #[test]

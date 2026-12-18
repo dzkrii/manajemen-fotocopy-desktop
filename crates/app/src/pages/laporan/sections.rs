@@ -748,7 +748,7 @@ fn transfer_summary_card(
                     )
                     .child(
                         Badge::new(format!("{count_val} transfer"))
-                            .variant(BadgeVariant::Accent)
+                            .colors(t.accent_soft, t.accent, Some(t.accent_border))
                             .non_live()
                             .build(k)
                             .key("laporan-transfer-badge"),
@@ -945,7 +945,7 @@ fn services_table_section(
                                 )
                                 .child(
                                     Badge::new("Transfer")
-                                        .variant(BadgeVariant::Accent)
+                                        .colors(t.accent_soft, t.accent, Some(t.accent_border))
                                         .non_live()
                                         .build(k),
                                 )
@@ -1065,7 +1065,7 @@ fn range_panel(
     let active_days_count = filled_days.iter().filter(|d| d.count > 0).count();
     let avg_per_day = average_basket(report.revenue as f64, filled_days.len() as f64);
 
-    let banner = row()
+    let banner = col()
         .key("laporan-range-banner")
         .w_full()
         .child(

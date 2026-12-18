@@ -30,14 +30,21 @@ use crate::{AppState, app_ctx, icons};
 
 const TABLE_HEADER_HEIGHT: f32 = 36.0;
 const TABLE_ROW_HEIGHT: f32 = 40.0;
-const TABLE_TRANSFER_ROW_HEIGHT: f32 = 52.0;
+const TABLE_TALL_ROW_HEIGHT: f32 = 52.0;
 
-fn row_height_for(trx: &Transaction) -> f32 {
-    if transaction_revenue(trx) != trx.total {
-        TABLE_TRANSFER_ROW_HEIGHT
+fn row_height_for(trx: &Transaction, narrow: bool) -> f32 {
+    if narrow || transaction_revenue(trx) != trx.total {
+        TABLE_TALL_ROW_HEIGHT
     } else {
         TABLE_ROW_HEIGHT
     }
+}
+
+fn transfer_badge(t: &ThemeTokens, k: &Kit) -> El {
+    Badge::new("Transfer")
+        .colors(t.accent_soft, t.accent, Some(t.accent_border))
+        .non_live()
+        .build(k)
 }
 
 fn status_badge(status: &str, k: &Kit) -> El {
@@ -223,7 +230,7 @@ fn filter_card(
     card
 }
 
-fn summary_cards(s: &AppState, t: &ThemeTokens) -> El {
+fn summary_cards(s: &AppState, narrow: bool, t: &ThemeTokens) -> El {
     let r = &s.riwayat;
     let metrics = SummaryMetrics::compute(&r.transactions);
     let range_text = range_summary_value(r.date_from.value(), r.date_to.value());
@@ -243,23 +250,37 @@ fn summary_cards(s: &AppState, t: &ThemeTokens) -> El {
         "Hanya transaksi selesai"
     };
 
-    row()
-        .key("riwayat-summary-row")
-        .w_full()
-        .gap(12.0)
-        .child(summary_tile("Rentang tanggal", &range_text, range_hint, t))
-        .child(summary_tile(
-            "Total transaksi",
-            &format!("{} transaksi", metrics.total_count),
-            &count_hint,
-            t,
-        ))
-        .child(summary_tile(
-            "Omzet periode",
-            &format_rupiah_i64(metrics.revenue),
-            revenue_hint,
-            t,
-        ))
+    let t1 = summary_tile("Rentang tanggal", &range_text, range_hint, t);
+    let t2 = summary_tile(
+        "Total transaksi",
+        &format!("{} transaksi", metrics.total_count),
+        &count_hint,
+        t,
+    );
+    let t3 = summary_tile(
+        "Omzet periode",
+        &format_rupiah_i64(metrics.revenue),
+        revenue_hint,
+        t,
+    );
+
+    if narrow {
+        col()
+            .key("riwayat-summary-row")
+            .w_full()
+            .gap(12.0)
+            .child(t1)
+            .child(t2)
+            .child(t3)
+    } else {
+        row()
+            .key("riwayat-summary-row")
+            .w_full()
+            .gap(12.0)
+            .child(t1)
+            .child(t2)
+            .child(t3)
+    }
 }
 
 fn customer_display(trx: &Transaction) -> &str {
@@ -270,7 +291,7 @@ fn customer_display(trx: &Transaction) -> &str {
         .unwrap_or("Pelanggan umum")
 }
 
-fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
+fn transactions_card(s: &AppState, narrow: bool, t: &ThemeTokens, k: &Kit) -> El {
     let r = &s.riwayat;
 
     let mut header_trailing = row().gap(8.0).items_center();
@@ -344,10 +365,14 @@ fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     let metrics = PagerMetrics::compute(r.page, r.transactions.len(), PAGE_SIZE);
     let visible_slice = metrics.slice(&r.transactions);
     let offset = metrics.range().start;
-    let rows_height: f32 = visible_slice.iter().map(row_height_for).sum();
+    let rows_height: f32 = visible_slice
+        .iter()
+        .map(|trx| row_height_for(trx, narrow))
+        .sum();
     let table_height = TABLE_HEADER_HEIGHT + rows_height + 2.0;
 
     let mut heights_hasher = std::collections::hash_map::DefaultHasher::new();
+    narrow.hash(&mut heights_hasher);
     r.page.hash(&mut heights_hasher);
     visible_slice.len().hash(&mut heights_hasher);
     for trx in visible_slice {
@@ -367,7 +392,7 @@ fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     let theme_copy = *t;
 
     let kit = k.clone();
-    let table_el = Table::new(
+    let mut table_builder = Table::new(
         |s: &AppState| &s.riwayat.table,
         |s: &mut AppState| &mut s.riwayat.table,
         move |s: &AppState| {
@@ -385,40 +410,85 @@ fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     .zebra(true)
     .virtual_row_heights(move |s: &AppState, i| {
         let m = PagerMetrics::compute(s.riwayat.page, s.riwayat.transactions.len(), PAGE_SIZE);
-        Some(row_height_for(&s.riwayat.transactions[m.range().start + i]))
+        Some(row_height_for(
+            &s.riwayat.transactions[m.range().start + i],
+            narrow,
+        ))
     })
-    .virtual_row_heights_version(heights_version)
-    .column(
-        TableColumn::new("number", "Nomor")
-            .width(152.0)
-            .min(124.0)
-            .row_header(true),
-    )
-    .column(TableColumn::new("time", "Waktu").width(136.0).min(112.0))
-    .column(TableColumn::new("customer", "Pelanggan").flex(1.4).min(112.0))
-    .column(TableColumn::new("method", "Metode").width(84.0).min(66.0))
-    .column(
-        TableColumn::new("total", "Total")
-            .width(158.0)
-            .min(128.0)
-            .align(Align::End),
-    )
-    .column(TableColumn::new("status", "Status").width(92.0).min(76.0))
-    .cell(move |s: &AppState, i, col_id| {
-        let trx = &s.riwayat.transactions[offset + i];
-        match col_id {
-            "number" => rune_kit::Cell::text(&trx.number).mono(),
-            "time" => rune_kit::Cell::text(format_date_time(&trx.created_at)),
-            "customer" => {
-                if has_transfer(trx) {
+    .virtual_row_heights_version(heights_version);
+
+    if narrow {
+        table_builder = table_builder
+            .column(
+                TableColumn::new("number", "Nomor")
+                    .width(156.0)
+                    .min(144.0)
+                    .row_header(true),
+            )
+            .column(TableColumn::new("customer", "Pelanggan").flex(1.4).min(140.0))
+            .column(
+                TableColumn::new("total", "Total")
+                    .width(156.0)
+                    .min(136.0)
+                    .align(Align::End),
+            )
+            .column(TableColumn::new("status", "Status").width(90.0).min(80.0));
+    } else {
+        table_builder = table_builder
+            .column(
+                TableColumn::new("number", "Nomor")
+                    .width(158.0)
+                    .min(140.0)
+                    .row_header(true),
+            )
+            .column(TableColumn::new("time", "Waktu").width(152.0).min(136.0))
+            .column(TableColumn::new("customer", "Pelanggan").flex(1.4).min(140.0))
+            .column(TableColumn::new("method", "Metode").width(88.0).min(72.0))
+            .column(
+                TableColumn::new("total", "Total")
+                    .width(164.0)
+                    .min(138.0)
+                    .align(Align::End),
+            )
+            .column(TableColumn::new("status", "Status").width(96.0).min(80.0));
+    }
+
+    let table_el = table_builder
+        .cell(move |s: &AppState, i, col_id| {
+            let trx = &s.riwayat.transactions[offset + i];
+            match col_id {
+                "number" if narrow => rune_kit::Cell::el(
+                    col()
+                        .w_full()
+                        .gap(1.0)
+                        .child(
+                            text(&trx.number)
+                                .font(mono_font)
+                                .color(theme_copy.text_primary)
+                                .single_line(),
+                        )
+                        .child(
+                            text(format_date_time(&trx.created_at))
+                                .font(body_style(11.0, 400.0))
+                                .color(theme_copy.text_muted)
+                                .single_line(),
+                        ),
+                )
+                .label(format!(
+                    "{}, {}",
+                    trx.number,
+                    format_date_time(&trx.created_at)
+                )),
+                "number" => rune_kit::Cell::text(&trx.number).mono(),
+                "time" => rune_kit::Cell::text(format_date_time(&trx.created_at)),
+                "customer" => {
                     let name = customer_display(trx);
-                    let badge = Badge::new("Transfer")
-                        .variant(BadgeVariant::Accent)
-                        .non_live()
-                        .build(&kit)
-                        .key(format!("riwayat-transfer-badge-{}", trx.id));
-                    rune_kit::Cell::el(
-                        row()
+                    let transfer_pill = has_transfer(trx).then(|| {
+                        transfer_badge(&theme_copy, &kit)
+                            .key(format!("riwayat-transfer-badge-{}", trx.id))
+                    });
+                    if narrow {
+                        let mut top_row = row()
                             .w_full()
                             .gap(6.0)
                             .items_center()
@@ -429,60 +499,94 @@ fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                                         .color(theme_copy.text_primary)
                                         .truncate(),
                                 ),
-                            )
-                            .child(badge),
-                    )
-                    .label(format!("{name} (Transfer)"))
-                } else {
-                    rune_kit::Cell::text(customer_display(trx))
-                }
-            }
-            "method" => rune_kit::Cell::text(payment_method_label_str(&trx.payment_method)),
-            "total" => {
-                let revenue = transaction_revenue(trx);
-                if revenue != trx.total {
-                    let revenue_text = format!("Pendapatan: {}", format_rupiah_i64(revenue));
-                    let total_cell = col()
-                        .w_full()
-                        .items_end()
-                        .gap(1.0)
-                        .help(revenue_text.clone())
-                        .child(
-                            text(format_rupiah_i64(trx.total))
-                                .font(mono_font)
-                                .color(theme_copy.text_primary)
-                                .single_line(),
+                            );
+                        if let Some(pill) = transfer_pill {
+                            top_row = top_row.child(pill);
+                        }
+                        let method = payment_method_label_str(&trx.payment_method);
+                        rune_kit::Cell::el(
+                            col().w_full().gap(1.0).child(top_row).child(
+                                text(method)
+                                    .font(body_style(11.0, 400.0))
+                                    .color(theme_copy.text_muted)
+                                    .single_line(),
+                            ),
                         )
-                        .child(
-                            text(&revenue_text)
-                                .key(format!("riwayat-row-revenue-{}", trx.id))
-                                .font(body_style(11.0, 500.0))
-                                .color(theme_copy.text_muted)
-                                .truncate(),
-                        );
-                    rune_kit::Cell::el(total_cell)
-                        .label(format!("{}, {}", format_rupiah_i64(trx.total), revenue_text))
-                } else {
-                    rune_kit::Cell::text(format_rupiah_i64(trx.total)).mono()
+                        .label(if has_transfer(trx) {
+                            format!("{name} (Transfer, {method})")
+                        } else {
+                            format!("{name} ({method})")
+                        })
+                    } else if let Some(pill) = transfer_pill {
+                        rune_kit::Cell::el(
+                            row()
+                                .w_full()
+                                .gap(6.0)
+                                .items_center()
+                                .child(
+                                    el().grow(1.0).min_w(0.0).child(
+                                        text(name)
+                                            .font(cell_font)
+                                            .color(theme_copy.text_primary)
+                                            .truncate(),
+                                    ),
+                                )
+                                .child(pill),
+                        )
+                        .label(format!("{name} (Transfer)"))
+                    } else {
+                        rune_kit::Cell::text(name)
+                    }
                 }
+                "method" => rune_kit::Cell::text(payment_method_label_str(&trx.payment_method)),
+                "total" => {
+                    let revenue = transaction_revenue(trx);
+                    if revenue != trx.total {
+                        let revenue_text = format!("Pendapatan: {}", format_rupiah_i64(revenue));
+                        let total_cell = col()
+                            .w_full()
+                            .items_end()
+                            .gap(1.0)
+                            .help(revenue_text.clone())
+                            .child(
+                                text(format_rupiah_i64(trx.total))
+                                    .font(mono_font)
+                                    .color(theme_copy.text_primary)
+                                    .single_line(),
+                            )
+                            .child(
+                                text(&revenue_text)
+                                    .key(format!("riwayat-row-revenue-{}", trx.id))
+                                    .font(body_style(11.0, 500.0))
+                                    .color(theme_copy.text_muted)
+                                    .truncate(),
+                            );
+                        rune_kit::Cell::el(total_cell).label(format!(
+                            "{}, {}",
+                            format_rupiah_i64(trx.total),
+                            revenue_text
+                        ))
+                    } else {
+                        rune_kit::Cell::text(format_rupiah_i64(trx.total)).mono()
+                    }
+                }
+                _ => rune_kit::Cell::el(status_badge(&trx.status, &kit))
+                    .label(status_label_str(&trx.status))
+                    .fit_width(72.0),
             }
-            _ => rune_kit::Cell::el(status_badge(&trx.status, &kit))
-                .label(status_label_str(&trx.status))
-                .fit_width(72.0),
-        }
-    })
-    .row(move |s: &AppState, i, row_el| {
-        let trx = &s.riwayat.transactions[offset + i];
-        if trx.status == "batal" {
-            row_el.opacity(0.75)
-        } else {
-            row_el
-        }
-    })
-    .on_select(|s: &mut AppState, id, _| open_detail(s, id))
-    .on_open(|s: &mut AppState, id, _| open_detail(s, id))
-    .build(s, k)
-    .h(table_height);
+        })
+        .row(move |s: &AppState, i, row_el| {
+            let trx = &s.riwayat.transactions[offset + i];
+            if trx.status == "batal" {
+                row_el.opacity(0.75)
+            } else {
+                row_el
+            }
+        })
+        .on_select(|s: &mut AppState, id, _| open_detail(s, id))
+        .on_open(|s: &mut AppState, id, _| open_detail(s, id))
+        .build(s, k)
+        .h(table_height);
 
     card = card.child(
         col()
@@ -563,11 +667,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
         let mut header_badges = row().gap(6.0).items_center();
         if is_transfer_trx {
             header_badges = header_badges.child(
-                Badge::new("Transfer")
-                    .variant(BadgeVariant::Accent)
-                    .non_live()
-                    .build(k)
-                    .key("riwayat-detail-transfer-badge"),
+                transfer_badge(t, k).key("riwayat-detail-transfer-badge"),
             );
         }
         header_badges = header_badges.child(status_badge(&trx.status, k));
@@ -953,6 +1053,6 @@ pub fn render(
                 .child(reload_btn),
         )
         .child(filter_card(s, narrow, t, k, overlays))
-        .child(summary_cards(s, t))
-        .child(transactions_card(s, t, k))
+        .child(summary_cards(s, narrow, t))
+        .child(transactions_card(s, narrow, t, k))
 }

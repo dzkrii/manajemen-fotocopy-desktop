@@ -1541,6 +1541,60 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "menghasilkan tangkapan layar headless transfer Laporan ke docs/rune-spike/transfer-riwayat-laporan"]
+    fn render_transfer_laporan_screenshots() {
+        let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/rune-spike/transfer-riwayat-laporan");
+        std::fs::create_dir_all(&out_dir).unwrap();
+
+        let make_state = |theme: ThemeId| {
+            let mut s = build_populated_sample_state(theme);
+            if let Some(rep) = s.laporan.range_report.as_mut() {
+                rep.transfer_count = 14;
+                rep.transfer_volume = 12_500_000;
+                rep.transfer_fee_total = 65_000;
+                rep.revenue += 65_000;
+                rep.by_payment_method = vec![
+                    Payment { method: "tunai".into(), count: 47, total: 9_490_000 },
+                    Payment { method: "qris".into(), count: 24, total: 4_125_000 },
+                    Payment { method: "transfer".into(), count: 11, total: 2_535_000 },
+                ];
+                rep.by_service.push(ServiceTotal {
+                    service_id: "transfer:transfer_bank".into(),
+                    name: "Admin Transfer Bank".into(),
+                    qty: 9,
+                    total: 45_000,
+                });
+                rep.by_service.push(ServiceTotal {
+                    service_id: "transfer:topup_ewallet".into(),
+                    name: "Admin Top Up E-Wallet".into(),
+                    qty: 5,
+                    total: 20_000,
+                });
+            }
+            s
+        };
+
+        let render_snap = |name: &str, state: AppState, size: (u32, u32)| {
+            let path = out_dir.join(name);
+            let size_arg = format!("{}x{}", size.0, size.1);
+            App::new(crate::app_spec())
+                .with_state(state)
+                .args([
+                    "--snap".to_string(),
+                    path.to_string_lossy().into_owned(),
+                    "--size".to_string(),
+                    size_arg,
+                ])
+                .run();
+        };
+
+        render_snap("laporan-terang-1280.png", make_state(ThemeId::Terang), (1280, 2650));
+        render_snap("laporan-terang-700.png", make_state(ThemeId::Terang), (700, 3700));
+        render_snap("laporan-gelap-1280.png", make_state(ThemeId::Gelap), (1280, 2650));
+    }
+
+    #[test]
     fn headless_laporan_interaksi_grafik_dan_strict_keys() {
         let state = build_populated_sample_state(ThemeId::Terang);
         let mut rt = Runtime::new(state, crate::view, (1280.0, 2400.0), Env::default())
