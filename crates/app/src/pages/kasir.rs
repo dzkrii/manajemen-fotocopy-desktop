@@ -37,6 +37,7 @@ pub struct KasirState {
     pub qty_edits: HashMap<String, TextEdit>,
     pub qty_focused_id: Option<String>,
     pub confirm_clear_open: bool,
+    pub transfer_modal_open: bool,
 }
 
 impl Default for KasirState {
@@ -58,6 +59,7 @@ impl Default for KasirState {
             qty_edits: HashMap::new(),
             qty_focused_id: None,
             confirm_clear_open: false,
+            transfer_modal_open: false,
         }
     }
 }
@@ -187,6 +189,11 @@ impl KasirState {
     pub fn set_quick_cash(&mut self, amount: i64) {
         self.cart.set_quick_cash(amount);
         self.sync_paid_edit_from_cart();
+    }
+
+    /// Membuka modal untuk menambah entri Transfer / BRILink baru.
+    pub fn open_add_transfer_modal(&mut self) {
+        self.transfer_modal_open = true;
     }
 }
 

@@ -44,6 +44,20 @@ pub fn filter_services<'a>(
         .collect()
 }
 
+/// Menentukan apakah ubin khusus "Transfer / BRILink" tampil untuk kata kunci pencarian.
+pub fn transfer_tile_matches_query(query: &str) -> bool {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|word| word.to_lowercase())
+        .collect();
+    if tokens.is_empty() {
+        return true;
+    }
+    const KEYWORDS: &str =
+        "transfer brilink tarik tunai topup e-wallet ewallet bayar tagihan admin";
+    tokens.iter().all(|tok| KEYWORDS.contains(tok.as_str()))
+}
+
 #[derive(Clone)]
 pub struct CartEntry {
     pub service: Service,
@@ -455,5 +469,18 @@ mod transfer_tests {
         assert_eq!(cart.create_input().unwrap().transfers.len(), 1);
         cart.clear();
         assert!(cart.transfers.is_empty());
+    }
+
+    #[test]
+    fn ubin_transfer_cocok_dengan_kata_kunci_relevan() {
+        assert!(transfer_tile_matches_query(""));
+        assert!(transfer_tile_matches_query("   "));
+        assert!(transfer_tile_matches_query("transfer"));
+        assert!(transfer_tile_matches_query("BRILink"));
+        assert!(transfer_tile_matches_query("tarik tunai"));
+        assert!(transfer_tile_matches_query("admin"));
+        assert!(!transfer_tile_matches_query("fotocopy"));
+        assert!(!transfer_tile_matches_query("jilid"));
+        assert!(!transfer_tile_matches_query("transfer xyz"));
     }
 }

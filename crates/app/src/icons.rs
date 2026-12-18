@@ -175,3 +175,9 @@ pub static APPS_GRID: Icon = Icon {
     view: 24.0,
     body: r#"<rect x="3" y="3" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="9.75" y="3" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="16.5" y="3" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="3" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="16.5" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="3" y="16.5" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="9.75" y="16.5" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="16.5" y="16.5" width="4.5" height="4.5" rx="1" fill="currentColor"/>"#,
 };
+
+pub static TRANSFER: Icon = Icon {
+    name: "fc-transfer",
+    view: 24.0,
+    body: r#"<path d="M8 3L4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
