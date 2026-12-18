@@ -67,15 +67,26 @@ fn module_icon_box(page: NavPage, t: &ThemeTokens) -> El {
         .child(icon(module_tile_icon(page), TILE_ICON_SIZE).color(Color::WHITE))
 }
 
-const TILE_WIDTH: f32 = 112.0;
-const TILE_HEIGHT: f32 = 112.0;
+const TILE_WIDTH: f32 = 160.0;
+const TILE_HEIGHT: f32 = 166.0;
 const TILE_GAP: f32 = 16.0;
+
+pub(crate) fn module_description(page: NavPage) -> &'static str {
+    match page {
+        NavPage::Kasir => "Transaksi & pembayaran",
+        NavPage::Riwayat => "Transaksi sebelumnya",
+        NavPage::Layanan => "Daftar harga layanan",
+        NavPage::Stok => "Bahan & persediaan",
+        NavPage::Laporan => "Omzet & statistik",
+        NavPage::Pengaturan => "Toko, tema & cadangan",
+    }
+}
 
 /// Menentukan jumlah kolom grid beranda agar baris selalu simetris di berbagai lebar jendela.
 pub(crate) fn home_grid_cols(win_w: f32) -> usize {
-    if win_w >= 880.0 {
+    if win_w >= 1104.0 {
         6
-    } else if win_w >= 420.0 {
+    } else if win_w >= 560.0 {
         3
     } else {
         2
@@ -83,20 +94,47 @@ pub(crate) fn home_grid_cols(win_w: f32) -> usize {
 }
 
 fn app_tile(idx: usize, page: NavPage, cols: usize, t: &ThemeTokens) -> El {
+    let mp = module_palette(page, t);
+    let is_dark = t.kind == ThemeKind::Dark;
+    let card_fill = if is_dark { t.bg_subtle } else { t.bg_surface };
+    let card_hover = if is_dark { t.bg_hover } else { t.bg_surface };
+    let card_border = if is_dark { t.border_strong } else { t.border };
+    let card_shadow = if is_dark {
+        Color::BLACK.alpha(0.32)
+    } else {
+        Color::srgb(0x0f172a).alpha(0.06)
+    };
     let key = format!("home-{}", page.slug());
+
     col()
         .key(key)
         .role("button")
         .label(page.label())
         .size(TILE_WIDTH, TILE_HEIGHT)
-        .padding(10.0)
-        .gap(10.0)
+        .px(12.0)
+        .py(16.0)
+        .gap(13.0)
         .center()
         .radius(16.0)
-        .fill(t.bg_surface)
-        .hover_fill(t.bg_hover)
+        .continuous_corners()
+        .fill(card_fill)
+        .hover_fill(card_hover)
         .press_fill(t.bg_active)
-        .border(1.0, t.border)
+        .border(1.0, card_border)
+        .hover_border(mp.accent)
+        .press_border(mp.accent)
+        .box_shadow(Shadow {
+            x: 0.0,
+            y: 2.0,
+            blur: 10.0,
+            spread: 0.0,
+            color: card_shadow,
+            inset: false,
+        })
+        .hover_group()
+        .hover_scale(1.02)
+        .press_scale(0.975)
+        .press_offset(0.0, 1.0)
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, 2.0, t.focus_ring)
@@ -128,11 +166,23 @@ fn app_tile(idx: usize, page: NavPage, cols: usize, t: &ThemeTokens) -> El {
                 false
             }
         })
-        .child(module_icon_box(page, t))
+        .child(module_icon_box(page, t).group_scale(1.05))
         .child(
-            text(page.label())
-                .font(TextStyle::new(13.5, 600.0))
-                .color(t.text_primary),
+            col()
+                .w_full()
+                .items_center()
+                .gap(4.0)
+                .child(
+                    text(page.label())
+                        .font(TextStyle::new(14.5, 600.0))
+                        .color(t.text_primary),
+                )
+                .child(
+                    text(module_description(page))
+                        .key(format!("home-{}-desc", page.slug()))
+                        .font(TextStyle::new(11.5, 400.0))
+                        .color(t.text_muted),
+                ),
         )
 }
 
