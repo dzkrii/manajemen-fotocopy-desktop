@@ -404,9 +404,10 @@ pub fn submit_checkout(s: &mut AppState, tx: &mut Tx) {
         return;
     }
     let Some(input) = s.kasir.cart.create_input() else {
-        if !s.kasir.cart.cart.is_empty()
+        let has_items = !s.kasir.cart.cart.is_empty() || !s.kasir.cart.transfers.is_empty();
+        if has_items
             && s.kasir.cart.payment_method() == "tunai"
-            && s.kasir.cart.paid() < s.kasir.cart.total()
+            && s.kasir.cart.paid() < s.kasir.cart.grand_total()
         {
             tx.focus("kasir-paid-input", true);
         }
@@ -433,6 +434,7 @@ pub fn submit_checkout(s: &mut AppState, tx: &mut Tx) {
                     s.kasir.cart.record_success(trx);
                     s.kasir.confirm_clear_open = false;
                     s.kasir.customer_open = false;
+                    s.kasir.close_transfer_modal();
                     s.kasir.qty_edits.clear();
                     s.kasir.qty_focused_id = None;
                     s.kasir.sync_all_edits_from_cart();

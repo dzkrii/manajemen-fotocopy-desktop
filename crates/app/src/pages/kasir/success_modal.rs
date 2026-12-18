@@ -8,6 +8,7 @@ use crate::format::{
     PaymentMethod, format_date_time, format_qty, format_rupiah_i64, payment_method_label,
     unit_label,
 };
+use crate::kasir_logic::transfer_kind_label;
 use crate::pages::body_style;
 use crate::theme::ThemeTokens;
 use crate::widgets::{Modal, primary_button_skin};
@@ -126,9 +127,92 @@ pub(super) fn view(
         content = content.child(meta);
     }
 
-    if let Some(items) = &trx.items
-        && !items.is_empty()
-    {
+    let has_items = trx.items.as_ref().is_some_and(|v| !v.is_empty());
+    let has_transfers = trx.transfers.as_ref().is_some_and(|v| !v.is_empty());
+    if has_items || has_transfers {
+        let mut entries = Vec::new();
+        if let Some(items) = &trx.items {
+            for item in items {
+                entries.push(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .items_start()
+                        .gap(12.0)
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(2.0)
+                                .child(
+                                    text(&item.name_snapshot)
+                                        .font(body_style(13.0, 600.0))
+                                        .color(t.text_primary)
+                                        .wrap(),
+                                )
+                                .child(
+                                    text(format!(
+                                        "{} {} × {}",
+                                        format_qty(Some(item.qty as f64), 0),
+                                        unit_label(&item.unit_snapshot).to_lowercase(),
+                                        format_rupiah_i64(item.unit_price),
+                                    ))
+                                    .font(body_style(11.5, 400.0))
+                                    .color(t.text_muted),
+                                ),
+                        )
+                        .child(
+                            text(format_rupiah_i64(item.subtotal))
+                                .font(body_style(13.0, 700.0))
+                                .color(t.text_primary),
+                        ),
+                );
+            }
+        }
+        if let Some(transfers) = &trx.transfers {
+            for tr in transfers {
+                let mut left = col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(format!("{} (BRILink)", transfer_kind_label(&tr.kind)))
+                            .font(body_style(13.0, 600.0))
+                            .color(t.text_primary)
+                            .wrap(),
+                    )
+                    .child(
+                        text(format!(
+                            "Nominal {} + Admin {}",
+                            format_rupiah_i64(tr.amount),
+                            format_rupiah_i64(tr.fee),
+                        ))
+                        .font(body_style(11.5, 400.0))
+                        .color(t.text_muted),
+                    );
+                if let Some(note) = tr.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    left = left.child(
+                        text(note)
+                            .font(body_style(11.0, 400.0))
+                            .color(t.text_muted)
+                            .truncate(),
+                    );
+                }
+                entries.push(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .items_start()
+                        .gap(12.0)
+                        .child(left)
+                        .child(
+                            text(format_rupiah_i64(tr.amount.saturating_add(tr.fee)))
+                                .font(body_style(13.0, 700.0))
+                                .color(t.text_primary),
+                        ),
+                );
+            }
+        }
         let items_list = col()
             .key("kasir-success-items")
             .w_full()
@@ -139,40 +223,7 @@ pub(super) fn view(
             .radius(8.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border)
-            .children(items.iter().map(|item| {
-                row()
-                    .w_full()
-                    .justify_between()
-                    .items_start()
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(2.0)
-                            .child(
-                                text(&item.name_snapshot)
-                                    .font(body_style(13.0, 600.0))
-                                    .color(t.text_primary)
-                                    .wrap(),
-                            )
-                            .child(
-                                text(format!(
-                                    "{} {} × {}",
-                                    format_qty(Some(item.qty as f64), 0),
-                                    unit_label(&item.unit_snapshot).to_lowercase(),
-                                    format_rupiah_i64(item.unit_price),
-                                ))
-                                .font(body_style(11.5, 400.0))
-                                .color(t.text_muted),
-                            ),
-                    )
-                    .child(
-                        text(format_rupiah_i64(item.subtotal))
-                            .font(body_style(13.0, 700.0))
-                            .color(t.text_primary),
-                    )
-            }));
+            .children(entries);
         content = content.child(items_list);
     }
 
