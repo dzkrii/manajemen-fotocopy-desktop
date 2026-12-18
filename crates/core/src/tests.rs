@@ -385,3 +385,35 @@ fn daftar_dan_pembatalan_transfer() {
     assert_eq!(void.transfers.unwrap().len(), 1);
     assert_eq!(c.query_row("SELECT count(*) FROM stock_movements", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
 }
+
+#[test]
+fn transaksi_transfer_laporan_validasi_dan_void() {
+    let (mut c, service, _) = fixture();
+    let make = |amount, fee, kind: &str, paid, mixed: bool| transactions::CreateInput {
+        customer_name: None, note: None, payment_method: "tunai".into(), paid,
+        items: if mixed { vec![transactions::InputItem { service_id: service.clone(), qty: 2 }] } else { vec![] },
+        transfers: vec![transactions::TransferInput { kind: kind.into(), amount, fee, note: Some("  tujuan  ".into()) }],
+    };
+    assert!(transactions::transaction_create_db(&mut c, make(1000, 50, "transfer_bank", 1249, true)).is_err());
+    for input in [make(0, 0, "transfer_bank", 1000, false), make(1, -1, "transfer_bank", 1000, false), make(1, 0, "invalid", 1000, false), make(i64::MAX, 1, "transfer_bank", i64::MAX, false)] {
+        assert!(transactions::transaction_create_db(&mut c, input).is_err());
+    }
+    let t = transactions::transaction_create_db(&mut c, make(1000, 50, "transfer_bank", 1300, true)).unwrap();
+    assert_eq!((t.total, t.pass_through, t.change), (1250, 1000, 50));
+    assert_eq!(t.transfers.as_ref().unwrap()[0].note.as_deref(), Some("tujuan"));
+    let single = transactions::transaction_create_db(&mut c, make(2000, 0, "tarik_tunai", 2000, false)).unwrap();
+    assert_eq!(single.total, 2000);
+    let date = db::local_date();
+    let report = reports::report_daily_db(&c, &date).unwrap();
+    assert_eq!((report.revenue, report.transfer_count, report.transfer_volume, report.transfer_fee_total), (250, 2, 3000, 50));
+    assert_eq!(report.by_service.iter().map(|v| v.total).sum::<i64>(), report.revenue);
+    assert_eq!(report.by_payment_method[0].total, 3250);
+    let range = reports::report_range_db(&c, &date, &date).unwrap();
+    assert_eq!(range.revenue, 250);
+    assert_eq!(range.by_day[0].total, 250);
+    assert_eq!(range.by_service.iter().map(|v| v.total).sum::<i64>(), range.revenue);
+    transactions::transaction_void_db(&mut c, t.id, None).unwrap();
+    transactions::transaction_void_db(&mut c, single.id, None).unwrap();
+    let report = reports::report_daily_db(&c, &date).unwrap();
+    assert_eq!((report.revenue, report.transfer_count, report.transfer_volume), (0, 0, 0));
+}
