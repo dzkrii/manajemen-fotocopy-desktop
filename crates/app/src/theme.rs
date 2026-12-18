@@ -58,6 +58,32 @@ pub struct CategoryPalette {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModuleTilePalette {
+    /// Warna awal gradasi diagonal kotak ikon (kiri-atas).
+    pub tile_top: Color,
+    /// Warna akhir gradasi diagonal kotak ikon (kanan-bawah).
+    pub tile_bottom: Color,
+    /// Warna aksen modul untuk border hover kartu dan ikon top bar.
+    pub accent: Color,
+    /// Warna border lembut modul pada kartu hover atau tombol aktif top bar.
+    pub accent_border: Color,
+    /// Warna latar tipis aksen modul pada tombol aktif top bar.
+    pub accent_soft: Color,
+    /// Warna bayangan lembut di bawah kotak ikon modul.
+    pub shadow: Color,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModulePalette {
+    pub kasir: ModuleTilePalette,
+    pub riwayat: ModuleTilePalette,
+    pub layanan: ModuleTilePalette,
+    pub stok: ModuleTilePalette,
+    pub laporan: ModuleTilePalette,
+    pub pengaturan: ModuleTilePalette,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChartPalette {
     pub series: [Color; 8],
     pub heat: [Color; 5],
@@ -113,6 +139,7 @@ pub struct ThemeTokens {
     pub focus_ring: Color,
 
     pub categories: CategoryPalette,
+    pub modules: ModulePalette,
     pub charts: ChartPalette,
 }
 
@@ -289,6 +316,112 @@ fn dark_charts() -> ChartPalette {
     }
 }
 
+fn light_modules() -> ModulePalette {
+    ModulePalette {
+        kasir: ModuleTilePalette {
+            tile_top: Color::srgb(0x149186),
+            tile_bottom: Color::srgb(0x0b6b63),
+            accent: Color::srgb(0x0c7167),
+            accent_border: rgba(12, 113, 103, 0.42),
+            accent_soft: rgba(12, 113, 103, 0.11),
+            shadow: rgba(11, 107, 99, 0.28),
+        },
+        riwayat: ModuleTilePalette {
+            tile_top: Color::srgb(0x7456d4),
+            tile_bottom: Color::srgb(0x5438b0),
+            accent: Color::srgb(0x5b3ec0),
+            accent_border: rgba(91, 62, 192, 0.42),
+            accent_soft: rgba(91, 62, 192, 0.11),
+            shadow: rgba(84, 56, 176, 0.28),
+        },
+        layanan: ModuleTilePalette {
+            tile_top: Color::srgb(0xd2621e),
+            tile_bottom: Color::srgb(0xad4611),
+            accent: Color::srgb(0xb34712),
+            accent_border: rgba(179, 71, 18, 0.42),
+            accent_soft: rgba(179, 71, 18, 0.11),
+            shadow: rgba(173, 70, 17, 0.28),
+        },
+        stok: ModuleTilePalette {
+            tile_top: Color::srgb(0xb86f09),
+            tile_bottom: Color::srgb(0x8d4e05),
+            accent: Color::srgb(0x945406),
+            accent_border: rgba(148, 84, 6, 0.42),
+            accent_soft: rgba(148, 84, 6, 0.11),
+            shadow: rgba(141, 78, 5, 0.28),
+        },
+        laporan: ModuleTilePalette {
+            tile_top: Color::srgb(0x2b74d8),
+            tile_bottom: Color::srgb(0x1a53ad),
+            accent: Color::srgb(0x1d4ed8),
+            accent_border: rgba(29, 78, 216, 0.42),
+            accent_soft: rgba(29, 78, 216, 0.11),
+            shadow: rgba(26, 83, 173, 0.28),
+        },
+        pengaturan: ModuleTilePalette {
+            tile_top: Color::srgb(0x5b6b80),
+            tile_bottom: Color::srgb(0x3f4c5e),
+            accent: Color::srgb(0x475569),
+            accent_border: rgba(71, 85, 105, 0.42),
+            accent_soft: rgba(71, 85, 105, 0.11),
+            shadow: rgba(63, 76, 94, 0.24),
+        },
+    }
+}
+
+fn dark_modules() -> ModulePalette {
+    ModulePalette {
+        kasir: ModuleTilePalette {
+            tile_top: Color::srgb(0x149186),
+            tile_bottom: Color::srgb(0x0b6b63),
+            accent: Color::srgb(0x2dd4bf),
+            accent_border: rgba(45, 212, 191, 0.46),
+            accent_soft: rgba(45, 212, 191, 0.15),
+            shadow: rgba(4, 24, 22, 0.50),
+        },
+        riwayat: ModuleTilePalette {
+            tile_top: Color::srgb(0x7456d4),
+            tile_bottom: Color::srgb(0x5438b0),
+            accent: Color::srgb(0xb49cfc),
+            accent_border: rgba(180, 156, 252, 0.46),
+            accent_soft: rgba(180, 156, 252, 0.15),
+            shadow: rgba(12, 8, 30, 0.50),
+        },
+        layanan: ModuleTilePalette {
+            tile_top: Color::srgb(0xd2621e),
+            tile_bottom: Color::srgb(0xad4611),
+            accent: Color::srgb(0xfb923c),
+            accent_border: rgba(251, 146, 60, 0.46),
+            accent_soft: rgba(251, 146, 60, 0.15),
+            shadow: rgba(28, 12, 4, 0.50),
+        },
+        stok: ModuleTilePalette {
+            tile_top: Color::srgb(0xb86f09),
+            tile_bottom: Color::srgb(0x8d4e05),
+            accent: Color::srgb(0xfbbf24),
+            accent_border: rgba(251, 191, 36, 0.46),
+            accent_soft: rgba(251, 191, 36, 0.15),
+            shadow: rgba(24, 14, 3, 0.50),
+        },
+        laporan: ModuleTilePalette {
+            tile_top: Color::srgb(0x2b74d8),
+            tile_bottom: Color::srgb(0x1a53ad),
+            accent: Color::srgb(0x60a5fa),
+            accent_border: rgba(96, 165, 250, 0.46),
+            accent_soft: rgba(96, 165, 250, 0.15),
+            shadow: rgba(6, 16, 36, 0.50),
+        },
+        pengaturan: ModuleTilePalette {
+            tile_top: Color::srgb(0x5b6b80),
+            tile_bottom: Color::srgb(0x3f4c5e),
+            accent: Color::srgb(0xcbd5e1),
+            accent_border: rgba(148, 163, 184, 0.46),
+            accent_soft: rgba(148, 163, 184, 0.15),
+            shadow: rgba(8, 12, 20, 0.50),
+        },
+    }
+}
+
 pub fn theme_tokens(id: ThemeId) -> ThemeTokens {
     match id {
         ThemeId::Terang => ThemeTokens {
@@ -363,6 +496,7 @@ pub fn theme_tokens(id: ThemeId) -> ThemeTokens {
                     border: Color::srgb(0xfecdd3),
                 },
             },
+            modules: light_modules(),
             charts: light_charts(Color::srgb(0xe2e6ed)),
         },
         ThemeId::Krem => ThemeTokens {
@@ -437,6 +571,7 @@ pub fn theme_tokens(id: ThemeId) -> ThemeTokens {
                     border: Color::srgb(0xf7c2c9),
                 },
             },
+            modules: light_modules(),
             charts: light_charts(Color::srgb(0xe2d8c7)),
         },
         ThemeId::Gelap => ThemeTokens {
@@ -511,6 +646,7 @@ pub fn theme_tokens(id: ThemeId) -> ThemeTokens {
                     border: rgba(251, 113, 133, 0.32),
                 },
             },
+            modules: dark_modules(),
             charts: dark_charts(),
         },
         ThemeId::Malam => ThemeTokens {
@@ -585,6 +721,7 @@ pub fn theme_tokens(id: ThemeId) -> ThemeTokens {
                     border: rgba(251, 113, 133, 0.34),
                 },
             },
+            modules: dark_modules(),
             charts: dark_charts(),
         },
     }

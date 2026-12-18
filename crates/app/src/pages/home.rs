@@ -1,10 +1,71 @@
 //! Layar beranda peluncur aplikasi ala Odoo dan top bar navigasi halaman.
 
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+use std::f32::consts::FRAC_PI_4;
+
+use rune::{
+    Color, Cx, El, Icon, Key, KeyEvent, ScrollSpec, Shadow, TextStyle, Tx, col, el, icon, row,
+    spacer, text,
+};
 
 use crate::pages::{NavPage, navigate_home, navigate_to};
-use crate::theme::ThemeTokens;
+use crate::theme::{ModuleTilePalette, ThemeKind, ThemeTokens};
 use crate::{AppState, icons, kbd_chip};
+
+const ICON_BOX_SIZE: f32 = 68.0;
+const ICON_BOX_RADIUS: f32 = 18.0;
+const TILE_ICON_SIZE: f32 = 34.0;
+
+pub(crate) fn module_palette(page: NavPage, t: &ThemeTokens) -> ModuleTilePalette {
+    match page {
+        NavPage::Kasir => t.modules.kasir,
+        NavPage::Riwayat => t.modules.riwayat,
+        NavPage::Layanan => t.modules.layanan,
+        NavPage::Stok => t.modules.stok,
+        NavPage::Laporan => t.modules.laporan,
+        NavPage::Pengaturan => t.modules.pengaturan,
+    }
+}
+
+fn module_tile_icon(page: NavPage) -> &'static Icon {
+    match page {
+        NavPage::Kasir => &icons::TILE_CASHIER,
+        NavPage::Riwayat => &icons::TILE_HISTORY,
+        NavPage::Layanan => &icons::TILE_SERVICES,
+        NavPage::Stok => &icons::TILE_STOCK,
+        NavPage::Laporan => &icons::TILE_REPORT,
+        NavPage::Pengaturan => &icons::TILE_SETTINGS,
+    }
+}
+
+fn module_icon_box(page: NavPage, t: &ThemeTokens) -> El {
+    let mp = module_palette(page, t);
+    let edge_alpha = if t.kind == ThemeKind::Dark { 0.14 } else { 0.24 };
+    el().key(format!("home-{}-icon-box", page.slug()))
+        .size(ICON_BOX_SIZE, ICON_BOX_SIZE)
+        .radius(ICON_BOX_RADIUS)
+        .continuous_corners()
+        .center()
+        .fill(mp.tile_bottom)
+        .linear_gradient(3.0 * FRAC_PI_4, [(0.0, mp.tile_top), (1.0, mp.tile_bottom)])
+        .border(1.0, Color::WHITE.alpha(edge_alpha))
+        .box_shadow(Shadow {
+            x: 0.0,
+            y: 1.5,
+            blur: 0.0,
+            spread: 0.0,
+            color: Color::WHITE.alpha(0.24),
+            inset: true,
+        })
+        .box_shadow(Shadow {
+            x: 0.0,
+            y: 5.0,
+            blur: 12.0,
+            spread: -1.0,
+            color: mp.shadow,
+            inset: false,
+        })
+        .child(icon(module_tile_icon(page), TILE_ICON_SIZE).color(Color::WHITE))
+}
 
 const TILE_WIDTH: f32 = 112.0;
 const TILE_HEIGHT: f32 = 112.0;
@@ -67,7 +128,7 @@ fn app_tile(idx: usize, page: NavPage, cols: usize, t: &ThemeTokens) -> El {
                 false
             }
         })
-        .child(icon(page.icon(), 40.0).color(t.accent))
+        .child(module_icon_box(page, t))
         .child(
             text(page.label())
                 .font(TextStyle::new(13.5, 600.0))

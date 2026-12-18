@@ -181,3 +181,38 @@ pub static TRANSFER: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M8 3L4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
+pub static TILE_CASHIER: Icon = Icon {
+    name: "fc-tile-cashier",
+    view: 24.0,
+    body: r#"<rect x="2.5" y="4.5" width="19" height="15" rx="2.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M2.5 9.5h19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><rect x="5.5" y="13.5" width="5" height="2.4" rx="1" fill="currentColor"/><rect x="13.5" y="13.5" width="5" height="2.4" rx="1" fill="currentColor"/>"#,
+};
+
+pub static TILE_HISTORY: Icon = Icon {
+    name: "fc-tile-history",
+    view: 24.0,
+    body: r#"<path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M3.2 3.2v5.3h5.3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M12 7.5v4.8l3.2 2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+pub static TILE_SERVICES: Icon = Icon {
+    name: "fc-tile-services",
+    view: 24.0,
+    body: r#"<path d="M20.3 13.3l-7 7a2.1 2.1 0 0 1-3 0L2.5 12.5V2.5h10l7.8 7.8a2.1 2.1 0 0 1 0 3z" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="7.5" cy="7.5" r="1.75" fill="currentColor"/>"#,
+};
+
+pub static TILE_STOCK: Icon = Icon {
+    name: "fc-tile-stock",
+    view: 24.0,
+    body: r#"<path d="M20.5 8.2a2 2 0 0 0-1-1.73l-6.5-3.75a2 2 0 0 0-2 0L4.5 6.47a2 2 0 0 0-1 1.73v7.6a2 2 0 0 0 1 1.73l6.5 3.75a2 2 0 0 0 2 0l6.5-3.75a2 2 0 0 0 1-1.73Z" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M3.8 7.2L12 12l8.2-4.8M12 21.5V12" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+pub static TILE_REPORT: Icon = Icon {
+    name: "fc-tile-report",
+    view: 24.0,
+    body: r#"<path d="M3.5 3.5v17h17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="7" y="12.5" width="2.8" height="5" rx="1.1" fill="currentColor"/><rect x="11.8" y="6" width="2.8" height="11.5" rx="1.1" fill="currentColor"/><rect x="16.6" y="9" width="2.8" height="8.5" rx="1.1" fill="currentColor"/>"#,
+};
+
+pub static TILE_SETTINGS: Icon = Icon {
+    name: "fc-tile-settings",
+    view: 24.0,
+    body: r#"<path d="M12.22 2.5h-.44a1.9 1.9 0 0 0-1.9 1.9v.17a1.9 1.9 0 0 1-.95 1.65l-.41.24a1.9 1.9 0 0 1-1.9 0l-.14-.08a1.9 1.9 0 0 0-2.6.7l-.21.36a1.9 1.9 0 0 0 .7 2.6l.14.09a1.9 1.9 0 0 1 .95 1.64v.48a1.9 1.9 0 0 1-.95 1.66l-.14.08a1.9 1.9 0 0 0-.7 2.6l.21.36a1.9 1.9 0 0 0 2.6.7l.14-.08a1.9 1.9 0 0 1 1.9 0l.41.24a1.9 1.9 0 0 1 .95 1.65v.17a1.9 1.9 0 0 0 1.9 1.9h.44a1.9 1.9 0 0 0 1.9-1.9v-.17a1.9 1.9 0 0 1 .95-1.65l.41-.24a1.9 1.9 0 0 1 1.9 0l.14.08a1.9 1.9 0 0 0 2.6-.7l.21-.37a1.9 1.9 0 0 0-.7-2.6l-.14-.08a1.9 1.9 0 0 1-.95-1.65v-.48a1.9 1.9 0 0 1 .95-1.65l.14-.08a1.9 1.9 0 0 0 .7-2.6l-.21-.36a1.9 1.9 0 0 0-2.6-.7l-.14.08a1.9 1.9 0 0 1-1.9 0l-.41-.24a1.9 1.9 0 0 1-.95-1.65V4.4a1.9 1.9 0 0 0-1.9-1.9z" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2.1" fill="none"/>"#,
+};
