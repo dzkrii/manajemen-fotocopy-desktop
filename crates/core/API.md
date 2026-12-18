@@ -176,7 +176,12 @@ pub struct CreateInput {
     pub payment_method: String,
     pub paid: i64,
     pub items: Vec<InputItem>,
+    #[serde(default)]
+    pub transfers: Vec<TransferInput>,
 }
+
+pub struct TransferInput { pub kind: String, pub amount: i64, pub fee: i64, pub note: Option<String> }
+pub struct TransferEntry { pub id: String, pub transaction_id: String, pub kind: String, pub amount: i64, pub fee: i64, pub note: Option<String> }
 
 pub struct Filter {
     pub date_from: Option<String>,
@@ -200,6 +205,7 @@ pub struct Transaction {
     pub id: String,
     pub number: String,
     pub total: i64,
+    pub pass_through: i64,
     pub paid: i64,
     pub change: i64,
     pub payment_method: String,
@@ -210,6 +216,7 @@ pub struct Transaction {
     pub updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<Item>>,
+    pub transfers: Option<Vec<TransferEntry>>,
 }
 ```
 
@@ -224,9 +231,13 @@ pub struct Transaction {
 - `pub fn transaction_void_db( c: &mut rusqlite::Connection, id: String, reason: Option<String>, ) -> Result<Transaction, String>`  
   Error: `String` (lihat kontrak modul di atas).
 
+Jenis transfer: `transfer_bank`, `tarik_tunai`, `topup_ewallet`, `bayar_tagihan`, `lainnya`. Nominal wajib positif, admin tidak negatif, dan catatan dipangkas maksimal 200 karakter. Transaksi harus berisi layanan atau transfer. Total mencakup subtotal layanan serta nominal dan admin transfer; `pass_through` adalah jumlah nominal transfer. Pembayaran minimal sebesar total dan kembalian adalah selisihnya. Detail transfer dimuat bersama item saat `with_items` aktif.
+
 ## `reports`
 
 `String`: kesalahan SQLite atau rentang/tanggal tidak valid.
+
+Pendapatan dan total per hari adalah `total - pass_through`; nominal transfer bukan pendapatan. Total per metode pembayaran tetap total uang transaksi termasuk nominal transfer. Ringkasan transfer menghitung entri, volume nominal, dan biaya admin hanya dari transaksi selesai. Rincian layanan mencakup baris `transfer:<kind>` sebesar biaya admin.
 
 ### Tipe publik
 
@@ -248,6 +259,9 @@ pub struct DailyReport {
     pub date: String,
     pub transaction_count: i64,
     pub revenue: i64,
+    pub transfer_count: i64,
+    pub transfer_volume: i64,
+    pub transfer_fee_total: i64,
     pub by_payment_method: Vec<Payment>,
     pub by_service: Vec<ServiceTotal>,
     pub low_stock: Vec<StockItem>,
@@ -264,6 +278,9 @@ pub struct RangeReport {
     pub date_to: String,
     pub transaction_count: i64,
     pub revenue: i64,
+    pub transfer_count: i64,
+    pub transfer_volume: i64,
+    pub transfer_fee_total: i64,
     pub by_day: Vec<DayTotal>,
     pub by_payment_method: Vec<Payment>,
     pub by_service: Vec<ServiceTotal>,

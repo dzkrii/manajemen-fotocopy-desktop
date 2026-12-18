@@ -9,3 +9,5 @@ API blocking: `backup_export`, `backup_import`, `backup_list`, `backup_create`, 
 `DesktopHost` menggunakan rfd karena menyediakan dialog simpan sinkron lintas platform yang sesuai kontrak `Host`; panggil dari thread latar agar UI tidak tertahan.
 
 `UiError` menyediakan `message` siap tampil dalam Bahasa Indonesia dan `retryable` untuk menunjukkan apakah operasi dapat dicoba ulang. `detail` menyimpan pesan asli untuk log atau debugging; pesan core yang tidak cocok dengan pola yang dikenali diteruskan apa adanya.
+
+Transaksi dapat memuat `transfers` bersama layanan. `total` mencakup nominal transfer dan admin; `pass_through` hanya nominal transfer. Pendapatan laporan adalah `total - pass_through`, sedangkan total per metode pembayaran mencakup nominal transfer. `KasirCart` menyediakan `transfers_total`, `pass_through`, dan `grand_total` untuk integrasi kasir.
