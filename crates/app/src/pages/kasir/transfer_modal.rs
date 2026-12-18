@@ -1,6 +1,6 @@
 //! Modal tambah dan ubah entri Transfer / BRILink di halaman Kasir.
 
-use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use rune_kit::{
     Button, Callout, ControlSize, Field, Kit, Select, SelectAppearance, SelectOption, TextInput,
 };
@@ -12,7 +12,10 @@ use crate::pages::body_style;
 use crate::theme::ThemeTokens;
 use crate::widgets::{Modal, primary_button_skin, secondary_button_skin};
 
-use super::{format_rp_field_value, parse_signed_digits, sanitize_signed_digits};
+use super::{
+    format_rp_field_value, parse_signed_digits, sanitize_signed_digits,
+    set_edit_preserving_focus,
+};
 
 fn parse_preview_rp(raw: &str) -> i64 {
     parse_signed_digits(raw).unwrap_or(0).max(0)
@@ -71,7 +74,11 @@ pub(super) fn view(
             let raw = s.kasir.transfer_modal.amount_edit.text.clone();
             let cleaned = sanitize_signed_digits(&raw);
             if cleaned != raw {
-                s.kasir.transfer_modal.amount_edit = TextEdit::new(&cleaned);
+                set_edit_preserving_focus(
+                    &mut s.kasir.transfer_modal.amount_edit,
+                    cleaned.clone(),
+                    false,
+                );
             }
             s.kasir.transfer_modal.amount_raw = cleaned;
             s.kasir.transfer_modal.error = None;
@@ -79,7 +86,7 @@ pub(super) fn view(
         .on_focus_change(|s: &mut AppState, focused, _| {
             s.kasir.transfer_modal.amount_focused = focused;
             let next = format_rp_field_value(&s.kasir.transfer_modal.amount_raw, focused, false);
-            s.kasir.transfer_modal.amount_edit = TextEdit::new(&next);
+            set_edit_preserving_focus(&mut s.kasir.transfer_modal.amount_edit, next, true);
         })
         .on_submit(|s: &mut AppState, _| {
             s.kasir.save_transfer_modal();
@@ -109,7 +116,11 @@ pub(super) fn view(
             let raw = s.kasir.transfer_modal.fee_edit.text.clone();
             let cleaned = sanitize_signed_digits(&raw);
             if cleaned != raw {
-                s.kasir.transfer_modal.fee_edit = TextEdit::new(&cleaned);
+                set_edit_preserving_focus(
+                    &mut s.kasir.transfer_modal.fee_edit,
+                    cleaned.clone(),
+                    false,
+                );
             }
             s.kasir.transfer_modal.fee_raw = cleaned;
             s.kasir.transfer_modal.error = None;
@@ -117,7 +128,7 @@ pub(super) fn view(
         .on_focus_change(|s: &mut AppState, focused, _| {
             s.kasir.transfer_modal.fee_focused = focused;
             let next = format_rp_field_value(&s.kasir.transfer_modal.fee_raw, focused, true);
-            s.kasir.transfer_modal.fee_edit = TextEdit::new(&next);
+            set_edit_preserving_focus(&mut s.kasir.transfer_modal.fee_edit, next, true);
         })
         .on_submit(|s: &mut AppState, _| {
             s.kasir.save_transfer_modal();

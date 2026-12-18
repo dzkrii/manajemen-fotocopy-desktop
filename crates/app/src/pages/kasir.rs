@@ -68,8 +68,8 @@ impl Default for TransferModalState {
             amount_raw: String::new(),
             amount_edit: TextEdit::new(""),
             amount_focused: false,
-            fee_raw: "0".to_string(),
-            fee_edit: TextEdit::new("0"),
+            fee_raw: String::new(),
+            fee_edit: TextEdit::new(""),
             fee_focused: false,
             note_edit: TextEdit::new(""),
             error: None,
@@ -123,6 +123,25 @@ pub(super) fn parse_signed_digits(raw: &str) -> Option<i64> {
         return Some(0);
     }
     trimmed.parse::<i64>().ok()
+}
+
+pub(super) fn set_edit_preserving_focus(
+    edit: &mut TextEdit,
+    next: String,
+    select_all_if_focused: bool,
+) {
+    if edit.text == next {
+        return;
+    }
+    let len = next.len();
+    edit.text = next;
+    if edit.focused && select_all_if_focused {
+        edit.anchor = 0;
+        edit.focus = len;
+    } else {
+        edit.anchor = edit.anchor.min(len);
+        edit.focus = edit.focus.min(len);
+    }
 }
 
 pub(super) fn format_rp_field_value(raw: &str, focused: bool, allow_zero: bool) -> String {
@@ -185,14 +204,14 @@ impl KasirState {
 
     /// Menyelaraskan tampilan `paid_edit` terhadap `cart.paid_input` dan status fokus.
     pub fn sync_paid_edit_from_cart(&mut self) {
-        if self.paid_focused {
-            self.paid_edit = TextEdit::new(&self.cart.paid_input);
+        let next = if self.paid_focused {
+            self.cart.paid_input.clone()
         } else if self.cart.paid() > 0 {
-            let formatted = format_thousands_digits(&self.cart.paid().to_string());
-            self.paid_edit = TextEdit::new(&formatted);
+            format_thousands_digits(&self.cart.paid().to_string())
         } else {
-            self.paid_edit = TextEdit::new("");
-        }
+            String::new()
+        };
+        set_edit_preserving_focus(&mut self.paid_edit, next, true);
     }
 
     /// Menyelaraskan `TextEdit` qty baris tertentu dari `cart`.

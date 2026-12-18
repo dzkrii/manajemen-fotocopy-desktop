@@ -453,6 +453,314 @@ fn headless_kasir_tata_letak_rapi_di_1160x760_dan_jendela_kecil() {
     }
 }
 
+#[test]
+fn headless_kasir_transfer_saja_validasi_modal_dan_bayar_kurang() {
+    let dir = tempfile::tempdir().unwrap();
+    suppress_startup_auto_backup(dir.path());
+    let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+    let _ = seed_catalog(&backend);
+
+    let mut rt = app.headless_runtime_with_on_ready((1160.0, 760.0), Env::default());
+    rt.frame(0.0);
+    wait_until(&mut rt, |s| s.kasir.services_loaded);
+
+    // Ubin Transfer / BRILink selalu tampil di etalase, tahan filter kategori, dan cocok kata kunci relevan.
+    assert!(rt.find("kasir-transfer-tile").is_some());
+    rt.click("kasir-cat-jilid");
+    assert!(rt.find("kasir-transfer-tile").is_some());
+    rt.click("kasir-cat-semua");
+
+    rt.click("kasir-search");
+    type_text(&mut rt, "brilink");
+    assert!(rt.find("kasir-transfer-tile").is_some());
+    rt.click("kasir-search");
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    rt.frame(0.016);
+    rt.click("kasir-search");
+    type_text(&mut rt, "fotocopy");
+    assert!(rt.find("kasir-transfer-tile").is_none());
+    rt.click("kasir-search");
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    rt.frame(0.016);
+    assert!(rt.find("kasir-transfer-tile").is_some());
+
+    // Buka modal tambah transfer.
+    rt.click("kasir-transfer-tile");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.transfer_modal.open);
+    assert!(rt.find("kasir-transfer-modal-dialog").is_some());
+
+    // Validasi nominal 0 ditolak.
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.transfer_modal.open);
+    assert!(
+        rt.state
+            .kasir
+            .transfer_modal
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("lebih dari 0"))
+    );
+    assert!(rt.find("kasir-transfer-error").is_some());
+    assert!(rt.state.kasir.cart.transfers.is_empty());
+
+    // Validasi biaya admin negatif ditolak.
+    rt.click("kasir-transfer-amount");
+    type_text(&mut rt, "500000");
+    rt.click("kasir-transfer-fee");
+    type_text(&mut rt, "-500");
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+    assert!(
+        rt.state
+            .kasir
+            .transfer_modal
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("negatif"))
+    );
+
+    // Validasi catatan > 200 karakter ditolak.
+    rt.update(|s, _| {
+        s.kasir.transfer_modal.fee_raw = "5000".into();
+        s.kasir.transfer_modal.fee_edit = rune::TextEdit::new("5000");
+    });
+    rt.frame(0.016);
+    rt.click("kasir-transfer-note");
+    type_text(&mut rt, &"x".repeat(201));
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+    assert!(
+        rt.state
+            .kasir
+            .transfer_modal
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("200"))
+    );
+
+    // Batal menutup tanpa menambah.
+    rt.click("kasir-transfer-cancel");
+    rt.frame(0.016);
+    assert!(!rt.state.kasir.transfer_modal.open);
+    assert!(rt.state.kasir.cart.transfers.is_empty());
+
+    // Buka ulang dan uji tutup dengan Escape tanpa menambah.
+    rt.click("kasir-transfer-tile");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.transfer_modal.open);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    rt.frame(0.016);
+    assert!(!rt.state.kasir.transfer_modal.open);
+    assert!(rt.state.kasir.cart.transfers.is_empty());
+
+    // Buka ulang dan simpan transfer 500.000 + admin 5.000.
+    rt.click("kasir-transfer-tile");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-amount");
+    type_text(&mut rt, "500000");
+    rt.click("kasir-transfer-fee");
+    type_text(&mut rt, "5000");
+    rt.click("kasir-transfer-note");
+    type_text(&mut rt, "BCA a.n. Budi");
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+
+    assert!(!rt.state.kasir.transfer_modal.open);
+    assert_eq!(rt.state.kasir.cart.transfers.len(), 1);
+    assert_eq!(rt.state.kasir.cart.grand_total(), 505_000);
+    assert_eq!(rt.state.kasir.cart.pass_through(), 500_000);
+    assert!(rt.find("kasir-transfer-line-0").is_some());
+    assert!(rt.find("kasir-total-transfer-note").is_some());
+    assert!(rt.find("kasir-struk-empty").is_none());
+
+    // Bayar kurang (500.000 < 505.000) ditolak.
+    rt.click("kasir-paid-input");
+    type_text(&mut rt, "500000");
+    assert!(!rt.state.kasir.cart.can_submit());
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::CMD,
+    });
+    rt.frame(0.016);
+    assert!(
+        rt.state
+            .kasir
+            .cart
+            .submit_error
+            .as_deref()
+            .is_some_and(|m| m.contains("Nominal bayar kurang"))
+    );
+    assert!(backend.transactions_list(TxFilter {
+        date_from: None,
+        date_to: None,
+        status: None,
+        limit: None,
+    }).unwrap().is_empty());
+
+    // Klik Uang pas -> 505.000, lalu bayar.
+    rt.click("kasir-cash-pas");
+    rt.frame(0.016);
+    assert_eq!(rt.state.kasir.cart.paid(), 505_000);
+    assert_eq!(rt.state.kasir.cart.change(), 0);
+    assert!(rt.state.kasir.cart.can_submit());
+
+    rt.click("kasir-checkout-btn");
+    wait_until(&mut rt, |s| {
+        !s.kasir.cart.submitting && s.kasir.cart.last_success.is_some()
+    });
+
+    assert!(rt.state.kasir.cart.cart.is_empty());
+    assert!(rt.state.kasir.cart.transfers.is_empty());
+    let trx_id = rt.state.kasir.cart.last_success.as_ref().unwrap().id.clone();
+    let stored = backend.transaction_get(&trx_id).unwrap();
+    assert_eq!(stored.total, 505_000);
+    assert_eq!(stored.pass_through, 500_000);
+    assert_eq!(stored.paid, 505_000);
+    assert_eq!(stored.change, 0);
+    assert!(stored.items.as_ref().unwrap().is_empty());
+    let transfers = stored.transfers.as_ref().unwrap();
+    assert_eq!(transfers.len(), 1);
+    assert_eq!(transfers[0].kind, "transfer_bank");
+    assert_eq!(transfers[0].amount, 500_000);
+    assert_eq!(transfers[0].fee, 5_000);
+    assert_eq!(transfers[0].note.as_deref(), Some("BCA a.n. Budi"));
+}
+
+#[test]
+fn headless_kasir_campuran_fotocopy_transfer_ubah_hapus_kembalian_dan_kosongkan() {
+    let dir = tempfile::tempdir().unwrap();
+    suppress_startup_auto_backup(dir.path());
+    let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+    let (fc_id, _print_id, _jilid_id) = seed_catalog(&backend);
+
+    let mut rt = app.headless_runtime_with_on_ready((1160.0, 760.0), Env::default());
+    rt.frame(0.0);
+    wait_until(&mut rt, |s| s.kasir.services_loaded);
+
+    // Tambah +10 Fotocopy A4 (10 x 300 = 3.000).
+    rt.click(&format!("kasir-service-add10-{fc_id}"));
+    rt.frame(0.016);
+    assert_eq!(rt.state.kasir.cart.total(), 3_000);
+
+    // Tambah entri transfer 1: Top Up E-Wallet 50.000 + admin 2.500.
+    rt.click("kasir-transfer-tile");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.transfer_modal.open);
+    rt.click("kasir-transfer-kind-trigger");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-kind-option-topup_ewallet");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-amount");
+    type_text(&mut rt, "50000");
+    rt.click("kasir-transfer-fee");
+    type_text(&mut rt, "2500");
+    rt.click("kasir-transfer-note");
+    type_text(&mut rt, "GoPay 08123456789");
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+    assert!(!rt.state.kasir.transfer_modal.open);
+    assert_eq!(rt.state.kasir.cart.transfers.len(), 1);
+
+    // Tambah entri transfer 2: Tarik Tunai 100.000 + admin 3.000.
+    rt.click("kasir-transfer-tile");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-kind-trigger");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-kind-option-tarik_tunai");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-amount");
+    type_text(&mut rt, "100000");
+    rt.click("kasir-transfer-fee");
+    type_text(&mut rt, "3000");
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+
+    assert_eq!(rt.state.kasir.cart.transfers.len(), 2);
+    assert_eq!(rt.state.kasir.cart.grand_total(), 3_000 + 52_500 + 103_000);
+
+    // Ubah entri pertama via klik baris transfer di struk: jadi 80.000 + admin 3.000.
+    rt.click("kasir-transfer-edit-0");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.transfer_modal.open);
+    assert_eq!(rt.state.kasir.transfer_modal.editing_index, Some(0));
+    assert_eq!(rt.state.kasir.transfer_modal.kind, "topup_ewallet");
+    rt.click("kasir-transfer-amount");
+    rt.key(KeyEvent {
+        key: Key::Text("a".to_string()),
+        mods: Mods::CMD,
+    });
+    type_text(&mut rt, "80000");
+    rt.click("kasir-transfer-fee");
+    rt.key(KeyEvent {
+        key: Key::Text("a".to_string()),
+        mods: Mods::CMD,
+    });
+    type_text(&mut rt, "3000");
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+
+    assert_eq!(rt.state.kasir.cart.transfers[0].amount, 80_000);
+    assert_eq!(rt.state.kasir.cart.transfers[0].fee, 3_000);
+
+    // Hapus entri kedua via tombol x.
+    rt.click("kasir-transfer-remove-1");
+    rt.frame(0.016);
+    assert_eq!(rt.state.kasir.cart.transfers.len(), 1);
+    assert_eq!(rt.state.kasir.cart.grand_total(), 86_000);
+    assert_eq!(rt.state.kasir.cart.pass_through(), 80_000);
+
+    // Bayar 100.000 -> kembalian 14.000.
+    rt.click("kasir-cash-100000");
+    rt.frame(0.016);
+    assert_eq!(rt.state.kasir.cart.paid(), 100_000);
+    assert_eq!(rt.state.kasir.cart.change(), 14_000);
+
+    rt.click("kasir-checkout-btn");
+    wait_until(&mut rt, |s| {
+        !s.kasir.cart.submitting && s.kasir.cart.last_success.is_some()
+    });
+
+    let trx_id = rt.state.kasir.cart.last_success.as_ref().unwrap().id.clone();
+    let stored = backend.transaction_get(&trx_id).unwrap();
+    assert_eq!(stored.total, 86_000);
+    assert_eq!(stored.pass_through, 80_000);
+    assert_eq!(stored.paid, 100_000);
+    assert_eq!(stored.change, 14_000);
+    assert_eq!(stored.items.as_ref().unwrap().len(), 1);
+    assert_eq!(stored.transfers.as_ref().unwrap().len(), 1);
+    assert_eq!(stored.transfers.as_ref().unwrap()[0].kind, "topup_ewallet");
+
+    // Tutup modal sukses, tambah 1 transfer saja lalu uji tombol Kosongkan.
+    rt.click("kasir-new-trx-btn");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-tile");
+    rt.frame(0.016);
+    rt.click("kasir-transfer-amount");
+    type_text(&mut rt, "25000");
+    rt.click("kasir-transfer-save");
+    rt.frame(0.016);
+    assert_eq!(rt.state.kasir.cart.transfers.len(), 1);
+
+    rt.click("kasir-clear-btn");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.confirm_clear_open);
+    rt.click("kasir-confirm-clear-confirm");
+    rt.frame(0.016);
+    assert!(rt.state.kasir.cart.transfers.is_empty());
+    assert!(rt.find("kasir-struk-empty").is_some());
+}
+
 fn capture_scene_png(
     dir: &Path,
     filename: &str,
