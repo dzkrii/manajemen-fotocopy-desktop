@@ -2,7 +2,7 @@
 use crate::format::{PriceTier, format_rupiah, resolve_effective_unit_price};
 use fotocopy_core::{
     services::Service,
-    transactions::{CreateInput, InputItem, Transaction},
+    transactions::{CreateInput, InputItem, Transaction, TransferInput},
 };
 
 /// Pencarian katalog seperti controller: alias diperluas per kata sebelum pencocokan.
@@ -49,9 +49,12 @@ pub struct CartEntry {
     pub service: Service,
     pub qty: i64,
 }
+#[derive(Clone, Debug)]
+pub struct TransferLine { pub kind: String, pub amount: i64, pub fee: i64, pub note: Option<String> }
 #[derive(Default)]
 pub struct KasirCart {
     pub cart: Vec<CartEntry>,
+    pub transfers: Vec<TransferLine>,
     pub customer_name: String,
     pub note: String,
     pub paid_input: String,
@@ -95,6 +98,9 @@ impl KasirCart {
     pub fn total(&self) -> i64 {
         self.cart.iter().map(|e| Self::unit_price(e) * e.qty).sum()
     }
+    pub fn transfers_total(&self) -> i64 { self.transfers.iter().fold(0_i64, |a, t| a.saturating_add(t.amount).saturating_add(t.fee)) }
+    pub fn pass_through(&self) -> i64 { self.transfers.iter().fold(0_i64, |a, t| a.saturating_add(t.amount)) }
+    pub fn grand_total(&self) -> i64 { self.total().saturating_add(self.transfers_total()) }
     pub fn total_items(&self) -> i64 {
         self.cart.iter().map(|e| e.qty).sum()
     }
@@ -107,14 +113,14 @@ impl KasirCart {
             .unwrap_or(0)
     }
     pub fn change(&self) -> i64 {
-        self.paid() - self.total()
+        self.paid() - self.grand_total()
     }
     pub fn can_submit(&self) -> bool {
-        !self.cart.is_empty() && self.paid() >= self.total() && !self.submitting
+        (!self.cart.is_empty() || !self.transfers.is_empty()) && self.paid() >= self.grand_total() && !self.submitting
     }
     fn sync_paid(&mut self) {
         if self.payment_method() != "tunai" {
-            let total = self.total();
+            let total = self.grand_total();
             self.paid_input = if total > 0 {
                 total.to_string()
             } else {
@@ -159,6 +165,7 @@ impl KasirCart {
     }
     pub fn clear(&mut self) {
         self.cart.clear();
+        self.transfers.clear();
         self.customer_name.clear();
         self.note.clear();
         self.paid_input.clear();
@@ -172,15 +179,15 @@ impl KasirCart {
         if self.submitting {
             return None;
         }
-        if self.cart.is_empty() {
+        if self.cart.is_empty() && self.transfers.is_empty() {
             self.submit_error =
                 Some("Keranjang masih kosong. Pilih layanan terlebih dahulu.".into());
             return None;
         }
-        if self.paid() < self.total() {
+        if self.paid() < self.grand_total() {
             self.submit_error = Some(format!(
                 "Nominal bayar kurang {}.",
-                format_rupiah(Some((self.total() - self.paid()) as f64))
+                format_rupiah(Some((self.grand_total() - self.paid()) as f64))
             ));
             return None;
         }
@@ -194,7 +201,7 @@ impl KasirCart {
             }
         };
         Some(CreateInput {
-            transfers: vec![],
+            transfers: self.transfers.iter().map(|t| TransferInput { kind: t.kind.clone(), amount: t.amount, fee: t.fee, note: t.note.clone() }).collect(),
             customer_name: optional(&self.customer_name),
             note: optional(&self.note),
             payment_method: self.payment_method().into(),
@@ -433,5 +440,20 @@ mod tests {
         assert_eq!(filter_services(&services, "jilid", "jilid").len(), 2);
         assert_eq!(filter_services(&services, "", "print").len(), 3);
         assert_eq!(filter_services(&services, "lembar", "semua").len(), 6);
+    }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    #[test]
+    fn transfer_keranjang_mencakup_nominal_dan_admin() {
+        let mut cart = KasirCart::new();
+        cart.transfers.push(TransferLine { kind: "transfer_bank".into(), amount: 100_000, fee: 5_000, note: None });
+        cart.paid_input = "110000".into();
+        assert_eq!((cart.transfers_total(), cart.pass_through(), cart.grand_total(), cart.change()), (105_000, 100_000, 105_000, 5_000));
+        assert_eq!(cart.create_input().unwrap().transfers.len(), 1);
+        cart.clear();
+        assert!(cart.transfers.is_empty());
     }
 }
