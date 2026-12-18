@@ -496,6 +496,7 @@ fn service_card(
         );
 
     let mut card = col()
+        .key(format!("kasir-service-wrap-{}", service.id))
         .w_full()
         .h_full()
         .min_w(0.0)
