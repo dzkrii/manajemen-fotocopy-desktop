@@ -230,6 +230,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             let mut content = col()
                 .key("main-content")
                 .w_full()
+                .items_center()
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
