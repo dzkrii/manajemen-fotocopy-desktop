@@ -369,3 +369,19 @@
         assert_eq!(c.query_row("SELECT count(*) FROM service_price_tiers WHERE service_id=?1 AND deleted_at IS NULL", [&service_id], |r| r.get::<_,i64>(0)).unwrap(), 1);
         assert_eq!(c.query_row("SELECT count(*) FROM service_price_tiers WHERE service_id=?1 AND deleted_at IS NOT NULL", [&service_id], |r| r.get::<_,i64>(0)).unwrap(), 2);
     }
+
+#[test]
+fn daftar_dan_pembatalan_transfer() {
+    let mut c = Connection::open_in_memory().unwrap();
+    db::initialize(&c).unwrap();
+    let t = transactions::transaction_create_db(&mut c, transactions::CreateInput {
+        customer_name: None, note: None, payment_method: "tunai".into(), paid: 110,
+        items: vec![], transfers: vec![transactions::TransferInput { kind: "transfer_bank".into(), amount: 100, fee: 10, note: None }],
+    }).unwrap();
+    let list = transactions::transactions_list_db(&c, transactions::Filter { date_from: None, date_to: None, status: None, limit: None }).unwrap();
+    assert_eq!(list[0].pass_through, 100);
+    let void = transactions::transaction_void_db(&mut c, t.id, None).unwrap();
+    assert_eq!(void.status, "batal");
+    assert_eq!(void.transfers.unwrap().len(), 1);
+    assert_eq!(c.query_row("SELECT count(*) FROM stock_movements", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
