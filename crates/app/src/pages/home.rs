@@ -97,7 +97,7 @@ fn app_tile(idx: usize, page: NavPage, cols: usize, t: &ThemeTokens) -> El {
     let mp = module_palette(page, t);
     let is_dark = t.kind == ThemeKind::Dark;
     let card_fill = if is_dark { t.bg_subtle } else { t.bg_surface };
-    let card_hover = if is_dark { t.bg_hover } else { t.bg_surface };
+    let card_hover = if is_dark { t.bg_hover } else { t.bg_surface.mix(mp.accent, 0.025) };
     let card_border = if is_dark { t.border_strong } else { t.border };
     let card_shadow = if is_dark {
         Color::BLACK.alpha(0.32)
@@ -204,17 +204,19 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
     let grid_max_w = (cols as f32) * TILE_WIDTH + ((cols.saturating_sub(1)) as f32) * TILE_GAP + 4.0;
 
     let is_dark = t.kind == ThemeKind::Dark;
-    let glow_rx = (win_w * 0.44).clamp(320.0, 680.0);
-    let glow_ry = (win_h * 0.42).clamp(240.0, 440.0);
-    let (glow_inner, glow_mid) = if is_dark {
+    let glow_rx = (win_w * 0.46).clamp(340.0, 720.0);
+    let glow_ry = (win_h * 0.44).clamp(260.0, 460.0);
+    let (glow_inner, glow_mid, glow_outer) = if is_dark {
         (
-            Color::srgb(0x2563eb).alpha(0.12),
+            Color::srgb(0x2563eb).alpha(0.10),
             Color::srgb(0x0d9488).alpha(0.045),
+            Color::srgb(0x2563eb).alpha(0.015),
         )
     } else {
         (
-            t.accent_solid.alpha(0.065),
-            t.modules.kasir.tile_top.alpha(0.03),
+            Color::WHITE.alpha(0.55),
+            Color::WHITE.alpha(0.24),
+            Color::WHITE.alpha(0.06),
         )
     };
 
@@ -329,7 +331,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
             [glow_rx, glow_ry],
             [
                 (0.0, glow_inner),
-                (0.55, glow_mid),
+                (0.38, glow_mid),
+                (0.72, glow_outer),
                 (1.0, Color::TRANSPARENT),
             ],
         )
@@ -540,5 +543,95 @@ mod tests {
             })
             .collect();
         assert_eq!(distinct_tops.len(), NavPage::ALL.len());
+    }
+
+    #[test]
+    #[ignore = "jalankan manual untuk menghasilkan tangkapan layar beranda v2"]
+    fn render_beranda_v2_screenshots() {
+        let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/rune-spike/beranda-v2");
+        std::fs::create_dir_all(&out_dir).unwrap();
+
+        let render_snap = |filename: &str, size: (u32, u32), scene: Option<&str>, setup: fn(&mut AppState)| {
+            let mut state = AppState {
+                store_name: "Fotocopy Berkah Jaya".to_string(),
+                ..Default::default()
+            };
+            setup(&mut state);
+            let path = out_dir.join(filename);
+            let mut spec = crate::app_spec();
+            let custom_scenes: &[(&str, fn(&mut AppState))] = &[
+                ("gelap-hover-fokus", |s| {
+                    s.screen = Screen::Home;
+                    s.theme_pref = ThemePreference::Theme(ThemeId::Gelap);
+                    rune::scene_hover("home-layanan");
+                    rune::scene_focus("home-kasir", true);
+                }),
+                ("terang-hover-fokus", |s| {
+                    s.screen = Screen::Home;
+                    s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+                    rune::scene_hover("home-layanan");
+                    rune::scene_focus("home-kasir", true);
+                }),
+            ];
+            if scene.is_some() {
+                spec.scenes = custom_scenes;
+            }
+            let mut args = vec![
+                "--snap".to_string(),
+                path.to_string_lossy().into_owned(),
+                "--size".to_string(),
+                format!("{}x{}", size.0, size.1),
+            ];
+            if let Some(sc) = scene {
+                args.push("--scene".to_string());
+                args.push(sc.to_string());
+                args.push("--at".to_string());
+                args.push("0.3".to_string());
+            }
+            rune::App::new(spec)
+                .with_state(state)
+                .args(args)
+                .run();
+        };
+
+        render_snap("beranda-gelap-1920.png", (1920, 1080), None, |s| {
+            s.screen = Screen::Home;
+            s.theme_pref = ThemePreference::Theme(ThemeId::Gelap);
+        });
+        render_snap("beranda-terang-1920.png", (1920, 1080), None, |s| {
+            s.screen = Screen::Home;
+            s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+        });
+        render_snap("beranda-gelap-700.png", (700, 760), None, |s| {
+            s.screen = Screen::Home;
+            s.theme_pref = ThemePreference::Theme(ThemeId::Gelap);
+        });
+        render_snap("beranda-terang-700.png", (700, 760), None, |s| {
+            s.screen = Screen::Home;
+            s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+        });
+        render_snap(
+            "beranda-gelap-hover-fokus-1920.png",
+            (1920, 1080),
+            Some("gelap-hover-fokus"),
+            |_| {},
+        );
+        render_snap(
+            "beranda-terang-hover-fokus-1920.png",
+            (1920, 1080),
+            Some("terang-hover-fokus"),
+            |_| {},
+        );
+        render_snap("topbar-kasir-gelap-1280.png", (1280, 760), None, |s| {
+            s.screen = Screen::Page;
+            s.active_page = NavPage::Kasir;
+            s.theme_pref = ThemePreference::Theme(ThemeId::Gelap);
+        });
+        render_snap("topbar-layanan-terang-1280.png", (1280, 760), None, |s| {
+            s.screen = Screen::Page;
+            s.active_page = NavPage::Layanan;
+            s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
+        });
     }
 }
