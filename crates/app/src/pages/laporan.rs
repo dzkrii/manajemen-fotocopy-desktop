@@ -607,6 +607,7 @@ pub fn format_category_name(raw: &str) -> String {
         "jilid" => category_label(ServiceCategory::Jilid).to_string(),
         "laminating" => category_label(ServiceCategory::Laminating).to_string(),
         "atk" => category_label(ServiceCategory::Atk).to_string(),
+        "transfer" => "Transfer".to_string(),
         "lainnya" | "" => category_label(ServiceCategory::Lainnya).to_string(),
         other => {
             let mut chars = other.chars();

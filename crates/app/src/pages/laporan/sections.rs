@@ -204,7 +204,7 @@ fn loading_dashboard(is_range: bool, narrow: bool, t: &ThemeTokens, k: &Kit) -> 
     )
 }
 
-fn header_with_tabs(l: &LaporanState, t: &ThemeTokens, k: &Kit) -> El {
+fn header_with_tabs(l: &LaporanState, narrow: bool, t: &ThemeTokens, k: &Kit) -> El {
     let subtitle = match l.mode {
         ReportMode::Range => {
             "Analisis omzet, tren harian, kategori layanan, dan jam sibuk dalam rentang tanggal."
@@ -236,22 +236,31 @@ fn header_with_tabs(l: &LaporanState, t: &ThemeTokens, k: &Kit) -> El {
         })
         .build(k);
 
-    row()
-        .w_full()
-        .justify_between()
-        .items_start()
-        .gap(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(page_header("Laporan", subtitle, t)),
-        )
-        .child(tabs)
+    if narrow {
+        col()
+            .w_full()
+            .gap(12.0)
+            .child(page_header("Laporan", subtitle, t))
+            .child(tabs)
+    } else {
+        row()
+            .w_full()
+            .justify_between()
+            .items_start()
+            .gap(16.0)
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(page_header("Laporan", subtitle, t)),
+            )
+            .child(tabs)
+    }
 }
 
 fn range_controls_bar(
     l: &LaporanState,
+    narrow: bool,
     t: &ThemeTokens,
     k: &Kit,
     overlays: &mut Vec<El>,
@@ -352,6 +361,7 @@ fn range_controls_bar(
         .key("laporan-apply-range-btn");
 
     let custom_form = row()
+        .flex_wrap()
         .gap(10.0)
         .items_center()
         .child(
@@ -378,20 +388,28 @@ fn range_controls_bar(
         )
         .child(apply_btn);
 
+    let controls_layout = if narrow {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(presets)
+            .child(custom_form)
+    } else {
+        row()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap(12.0)
+            .child(presets)
+            .child(custom_form)
+    };
+
     let mut bar = card_surface("laporan-range-controls", t)
         .role("region")
         .label("Filter rentang tanggal")
         .padding(14.0)
         .gap(10.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap(12.0)
-                .child(presets)
-                .child(custom_form),
-        );
+        .child(controls_layout);
 
     if let Some(msg) = &l.range_validation_error {
         bar = bar.child(
@@ -409,6 +427,7 @@ fn range_controls_bar(
 
 fn daily_controls_bar(
     l: &LaporanState,
+    narrow: bool,
     t: &ThemeTokens,
     k: &Kit,
     overlays: &mut Vec<El>,
@@ -474,29 +493,39 @@ fn daily_controls_bar(
         .build(k)
         .key("laporan-daily-reload-btn");
 
+    let date_row = row()
+        .flex_wrap()
+        .items_center()
+        .gap(12.0)
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    text("Tanggal")
+                        .font(body_style(13.0, 500.0))
+                        .color(t.text_secondary),
+                )
+                .child(date_el),
+        )
+        .child(reload_btn);
+
+    let controls_layout = if narrow {
+        col().w_full().gap(10.0).child(quick).child(date_row)
+    } else {
+        row()
+            .w_full()
+            .items_center()
+            .gap(12.0)
+            .child(quick)
+            .child(date_row)
+    };
+
     card_surface("laporan-daily-controls", t)
         .role("region")
         .label("Kontrol tanggal laporan harian")
         .padding(14.0)
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(12.0)
-                .child(quick)
-                .child(
-                    row()
-                        .gap(6.0)
-                        .items_center()
-                        .child(
-                            text("Tanggal")
-                                .font(body_style(13.0, 500.0))
-                                .color(t.text_secondary),
-                        )
-                        .child(date_el),
-                )
-                .child(reload_btn),
-        )
+        .child(controls_layout)
 }
 
 fn donut_card_table(key: &str, rows: &[DonutRow], t: &ThemeTokens) -> El {
@@ -593,8 +622,145 @@ fn donut_card_table(key: &str, rows: &[DonutRow], t: &ThemeTokens) -> El {
     tbl
 }
 
+fn transfer_metric_box(
+    key: &str,
+    label: &str,
+    value: &str,
+    note: &str,
+    note_color: rune::Color,
+    t: &ThemeTokens,
+) -> El {
+    col()
+        .key(key)
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(14.0)
+        .gap(4.0)
+        .radius(8.0)
+        .fill(t.bg_subtle)
+        .border(1.0, t.border)
+        .child(
+            text(label)
+                .font(body_style(12.5, 500.0))
+                .color(t.text_secondary)
+                .wrap(),
+        )
+        .child(
+            text(value)
+                .key(format!("{key}-value"))
+                .font(TextStyle::new(19.0, 700.0).features("'tnum' 1"))
+                .color(t.text_primary)
+                .wrap(),
+        )
+        .child(
+            text(note)
+                .key(format!("{key}-note"))
+                .font(body_style(12.0, 400.0))
+                .color(note_color)
+                .wrap(),
+        )
+}
+
+fn transfer_summary_card(
+    transfer_count: i64,
+    transfer_fee_total: i64,
+    transfer_volume: i64,
+    narrow: bool,
+    t: &ThemeTokens,
+    k: &Kit,
+) -> Option<El> {
+    if transfer_count <= 0 && transfer_volume <= 0 && transfer_fee_total <= 0 {
+        return None;
+    }
+
+    let count_val = format_qty(Some(transfer_count as f64), 0);
+    let fee_val = format_tile_currency(transfer_fee_total as f64);
+    let volume_val = format_tile_currency(transfer_volume as f64);
+
+    let count_box = transfer_metric_box(
+        "laporan-transfer-count",
+        "Jumlah transaksi transfer",
+        &count_val,
+        "Entri transfer selesai",
+        t.text_secondary,
+        t,
+    );
+    let fee_box = transfer_metric_box(
+        "laporan-transfer-fee",
+        "Total admin (pendapatan)",
+        &fee_val,
+        "Masuk ke pendapatan toko",
+        t.success,
+        t,
+    );
+    let volume_box = transfer_metric_box(
+        "laporan-transfer-volume",
+        "Volume nominal",
+        &volume_val,
+        "Informasi — tidak dihitung sebagai pendapatan",
+        t.text_muted,
+        t,
+    );
+
+    let metrics_grid = if narrow {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(count_box)
+            .child(fee_box)
+            .child(volume_box)
+    } else {
+        row()
+            .w_full()
+            .gap(12.0)
+            .items_stretch()
+            .child(count_box)
+            .child(fee_box)
+            .child(volume_box)
+    };
+
+    Some(
+        card_surface("laporan-transfer-card", t)
+            .role("region")
+            .label("Layanan Transfer")
+            .child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .items_start()
+                    .gap(12.0)
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text("Layanan Transfer")
+                                    .font(body_style(16.0, 700.0))
+                                    .color(t.text_primary),
+                            )
+                            .child(
+                                text("Ringkasan layanan transfer; hanya biaya admin yang dihitung sebagai pendapatan.")
+                                    .font(body_style(13.0, 400.0))
+                                    .color(t.text_secondary)
+                                    .wrap(),
+                            ),
+                    )
+                    .child(
+                        Badge::new(format!("{count_val} transfer"))
+                            .variant(BadgeVariant::Accent)
+                            .non_live()
+                            .build(k)
+                            .key("laporan-transfer-badge"),
+                    ),
+            )
+            .child(metrics_grid),
+    )
+}
+
 fn donut_section_card(
     l: &LaporanState,
+    has_transfers: bool,
     payment_rows: Vec<DonutRow>,
     category_rows: Vec<DonutRow>,
     reduced_motion: bool,
@@ -604,7 +770,11 @@ fn donut_section_card(
     let (title, subtitle, rows) = match l.donut_mode {
         DonutMode::PaymentMethod => (
             "Metode pembayaran",
-            "Porsi omzet menurut cara bayar",
+            if has_transfers {
+                "Porsi total pembayaran menurut cara bayar (termasuk nominal transfer)"
+            } else {
+                "Porsi omzet menurut cara bayar"
+            },
             payment_rows,
         ),
         DonutMode::Category => (
@@ -762,10 +932,29 @@ fn services_table_section(
                 )
                 .child(
                     el().grow(1.0).min_w(0.0).child(
-                        text(&srv.name)
-                            .font(body_style(13.5, 500.0))
-                            .color(t.text_primary)
-                            .truncate(),
+                        if srv.service_id.starts_with("transfer:") {
+                            row()
+                                .w_full()
+                                .gap(8.0)
+                                .items_center()
+                                .child(
+                                    text(&srv.name)
+                                        .font(body_style(13.5, 500.0))
+                                        .color(t.text_primary)
+                                        .truncate(),
+                                )
+                                .child(
+                                    Badge::new("Transfer")
+                                        .variant(BadgeVariant::Accent)
+                                        .non_live()
+                                        .build(k),
+                                )
+                        } else {
+                            text(&srv.name)
+                                .font(body_style(13.5, 500.0))
+                                .color(t.text_primary)
+                                .truncate()
+                        },
                     ),
                 )
                 .child(
@@ -814,7 +1003,7 @@ fn range_panel(
         .role("tabpanel")
         .w_full()
         .gap(18.0)
-        .child(range_controls_bar(l, t, k, overlays));
+        .child(range_controls_bar(l, narrow, t, k, overlays));
 
     if let Some(err) = &l.range_error {
         return panel.child(
@@ -1016,6 +1205,17 @@ fn range_panel(
         ],
     ));
 
+    if let Some(transfer_card) = transfer_summary_card(
+        report.transfer_count,
+        report.transfer_fee_total,
+        report.transfer_volume,
+        narrow,
+        t,
+        k,
+    ) {
+        panel = panel.child(transfer_card);
+    }
+
     // Baris 2: TrendChart omzet
     let can_ma7 = filled_days.len() >= 14;
     let effective_trend_mode = if can_ma7 {
@@ -1131,6 +1331,7 @@ fn range_panel(
     let category_donut = build_category_donut_rows(&report.by_service, &l.services);
     let donut_card = donut_section_card(
         l,
+        report.transfer_count > 0,
         payment_donut,
         category_donut,
         reduced_motion,
@@ -1484,7 +1685,7 @@ fn daily_panel(
         .role("tabpanel")
         .w_full()
         .gap(18.0)
-        .child(daily_controls_bar(l, t, k, overlays));
+        .child(daily_controls_bar(l, narrow, t, k, overlays));
 
     if let Some(err) = &l.daily_error {
         return panel.child(
@@ -1645,11 +1846,23 @@ fn daily_panel(
         ],
     ));
 
+    if let Some(transfer_card) = transfer_summary_card(
+        report.transfer_count,
+        report.transfer_fee_total,
+        report.transfer_volume,
+        narrow,
+        t,
+        k,
+    ) {
+        panel = panel.child(transfer_card);
+    }
+
     // Baris 2: Donut + Stok menipis saat ini
     let payment_donut = build_payment_donut_rows(&report.by_payment_method);
     let category_donut = build_category_donut_rows(&report.by_service, &l.services);
     let donut_card = donut_section_card(
         l,
+        report.transfer_count > 0,
         payment_donut,
         category_donut,
         reduced_motion,
@@ -1892,6 +2105,6 @@ pub fn render_page(
         .w_full()
         .max_w(1280.0)
         .gap(20.0)
-        .child(header_with_tabs(l, t, k))
+        .child(header_with_tabs(l, narrow, t, k))
         .child(body)
 }

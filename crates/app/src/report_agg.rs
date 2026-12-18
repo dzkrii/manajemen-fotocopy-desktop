@@ -63,14 +63,15 @@ pub fn by_category(items: &[ServiceTotal], services: &[Service]) -> Vec<Category
         .collect();
     let mut groups: HashMap<&str, (i64, i64)> = HashMap::new();
     for i in items {
-        let e = groups
-            .entry(
-                lookup
-                    .get(i.service_id.as_str())
-                    .copied()
-                    .unwrap_or("lainnya"),
-            )
-            .or_default();
+        let category = if i.service_id.starts_with("transfer:") {
+            "transfer"
+        } else {
+            lookup
+                .get(i.service_id.as_str())
+                .copied()
+                .unwrap_or("lainnya")
+        };
+        let e = groups.entry(category).or_default();
         e.0 += i.qty;
         e.1 += i.total;
     }
@@ -91,6 +92,18 @@ pub fn by_category(items: &[ServiceTotal], services: &[Service]) -> Vec<Category
     });
     rows
 }
+/// Mengembalikan pendapatan toko dari satu transaksi (`total - pass_through`).
+pub fn transaction_revenue(tx: &Transaction) -> i64 {
+    tx.total.saturating_sub(tx.pass_through)
+}
+
+/// Menjumlahkan pendapatan toko (`total - pass_through`) dari transaksi berstatus `"selesai"`.
+pub fn completed_revenue(txs: &[Transaction]) -> i64 {
+    txs.iter()
+        .filter(|tx| tx.status == "selesai")
+        .fold(0_i64, |acc, tx| acc.saturating_add(transaction_revenue(tx)))
+}
+
 /// Transaksi core sudah difilter dari baris yang dihapus oleh backend.
 pub fn hour_weekday_matrix(txs: &[Transaction]) -> [[usize; 24]; 7] {
     let mut matrix = [[0; 24]; 7];
