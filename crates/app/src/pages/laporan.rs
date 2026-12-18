@@ -1234,6 +1234,7 @@ mod tests {
     #[test]
     fn headless_laporan_date_field_berlokalisasi_indonesia() {
         let mut s = AppState {
+            screen: crate::Screen::Page,
             active_page: NavPage::Laporan,
             ..Default::default()
         };
@@ -1252,6 +1253,7 @@ mod tests {
 
     fn build_populated_sample_state(theme: ThemeId) -> AppState {
         let mut s = AppState {
+            screen: crate::Screen::Page,
             active_page: NavPage::Laporan,
             theme_pref: ThemePreference::Theme(theme),
             store_name: "Fotocopy Berkah Jaya".to_string(),
@@ -1478,6 +1480,7 @@ mod tests {
         render_snap("gelap.png", build_populated_sample_state(ThemeId::Gelap), (1280, 1760));
 
         let mut empty_state = AppState {
+            screen: crate::Screen::Page,
             active_page: NavPage::Laporan,
             theme_pref: ThemePreference::Theme(ThemeId::Terang),
             store_name: "Fotocopy Berkah Jaya".to_string(),
@@ -1500,6 +1503,7 @@ mod tests {
         render_snap("kosong.png", empty_state, (1280, 1200));
 
         let mut loading_state = AppState {
+            screen: crate::Screen::Page,
             active_page: NavPage::Laporan,
             theme_pref: ThemePreference::Theme(ThemeId::Terang),
             store_name: "Fotocopy Berkah Jaya".to_string(),
@@ -1512,6 +1516,7 @@ mod tests {
         render_snap("memuat.png", loading_state, (1280, 900));
 
         let mut err_state = AppState {
+            screen: crate::Screen::Page,
             active_page: NavPage::Laporan,
             theme_pref: ThemePreference::Theme(ThemeId::Terang),
             store_name: "Fotocopy Berkah Jaya".to_string(),

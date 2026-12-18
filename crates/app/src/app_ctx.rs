@@ -165,7 +165,9 @@ pub fn open_default_backend_async(handle: AppHandle<AppState>) {
                     s.backend = Some(backend);
                     s.db_error = None;
                     run_startup(s);
-                    crate::pages::on_enter_page(s, s.active_page);
+                    if s.screen == crate::Screen::Page {
+                        crate::pages::on_enter_page(s, s.active_page);
+                    }
                 }
                 Err(err) => {
                     s.db_error = Some(err);
