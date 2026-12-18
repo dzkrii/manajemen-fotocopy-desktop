@@ -17,6 +17,7 @@ use super::{
     on_date_filter_changed, on_status_filter_changed, open_detail, payment_method_label_str,
     quick_range_hint, range_summary_value, request_void, reset_all_filters,
     split_note_and_void_reason, status_label_str, today_date_value, transaction_revenue,
+    transfer_kind_label,
 };
 use crate::format::{format_date_time, format_qty, format_rupiah_i64};
 use crate::pages::{body_style, info_row, page_header, section_card, summary_tile};
@@ -555,6 +556,21 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
         );
     } else if let Some(trx) = &r.selected_detail {
         let (clean_note, void_reason) = split_note_and_void_reason(trx.note.as_deref());
+        let is_transfer_trx = has_transfer(trx);
+        let items = trx.items.as_deref().unwrap_or(&[]);
+        let transfers = trx.transfers.as_deref().unwrap_or(&[]);
+
+        let mut header_badges = row().gap(6.0).items_center();
+        if is_transfer_trx {
+            header_badges = header_badges.child(
+                Badge::new("Transfer")
+                    .variant(BadgeVariant::Accent)
+                    .non_live()
+                    .build(k)
+                    .key("riwayat-detail-transfer-badge"),
+            );
+        }
+        header_badges = header_badges.child(status_badge(&trx.status, k));
 
         let header_meta = row()
             .w_full()
@@ -577,7 +593,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                             .color(t.text_muted),
                     ),
             )
-            .child(status_badge(&trx.status, k));
+            .child(header_badges);
 
         modal = modal.child(header_meta);
 
@@ -612,80 +628,226 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
         }
         modal = modal.child(meta_card);
 
-        let mut items_section = col().w_full().gap(8.0).child(
-            text("Daftar layanan")
-                .font(body_style(13.5, 600.0))
-                .color(t.text_secondary),
-        );
-
-        let items = trx.items.as_deref().unwrap_or(&[]);
-        if items.is_empty() {
-            items_section = items_section.child(
-                text("Rincian item tidak tersedia.")
-                    .font(body_style(12.5, 400.0))
-                    .color(t.text_muted),
+        if !items.is_empty() || !is_transfer_trx {
+            let mut items_section = col().w_full().gap(8.0).child(
+                text("Daftar layanan")
+                    .font(body_style(13.5, 600.0))
+                    .color(t.text_secondary),
             );
-        } else {
-            let item_rows = col()
-                .key("riwayat-detail-items")
+
+            if items.is_empty() {
+                items_section = items_section.child(
+                    text("Rincian item tidak tersedia.")
+                        .font(body_style(12.5, 400.0))
+                        .color(t.text_muted),
+                );
+            } else {
+                let item_rows = col()
+                    .key("riwayat-detail-items")
+                    .w_full()
+                    .radius(8.0)
+                    .fill(t.bg_subtle)
+                    .border(1.0, t.border)
+                    .children(items.iter().enumerate().map(|(idx, item)| {
+                        let is_last = idx + 1 == items.len();
+                        let mut r = row()
+                            .w_full()
+                            .justify_between()
+                            .items_center()
+                            .gap(12.0)
+                            .px(14.0)
+                            .py(10.0);
+                        if !is_last {
+                            r = r.border_sides([0.0, 0.0, 1.0, 0.0], t.border);
+                        }
+                        r.child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(2.0)
+                                .child(
+                                    text(&item.name_snapshot)
+                                        .font(body_style(13.5, 600.0))
+                                        .color(t.text_primary)
+                                        .wrap(),
+                                )
+                                .child(
+                                    text(format!(
+                                        "{} {} × {}",
+                                        format_qty(Some(item.qty as f64), 0),
+                                        item.unit_snapshot,
+                                        format_rupiah_i64(item.unit_price),
+                                    ))
+                                    .font(body_style(12.0, 400.0))
+                                    .color(t.text_muted),
+                                ),
+                        )
+                        .child(
+                            text(format_rupiah_i64(item.subtotal))
+                                .font(body_style(13.5, 600.0))
+                                .color(t.text_primary),
+                        )
+                    }));
+                items_section = items_section.child(item_rows);
+            }
+            modal = modal.child(items_section);
+        }
+
+        if is_transfer_trx {
+            let mut transfers_section = col()
+                .key("riwayat-detail-transfers-section")
                 .w_full()
-                .radius(8.0)
-                .fill(t.bg_subtle)
-                .border(1.0, t.border)
-                .children(items.iter().enumerate().map(|(idx, item)| {
-                    let is_last = idx + 1 == items.len();
-                    let mut r = row()
-                        .w_full()
-                        .justify_between()
-                        .items_center()
-                        .gap(12.0)
-                        .px(14.0)
-                        .py(10.0);
-                    if !is_last {
-                        r = r.border_sides([0.0, 0.0, 1.0, 0.0], t.border);
-                    }
-                    r.child(
-                        col()
+                .gap(8.0)
+                .child(
+                    text("Transfer")
+                        .font(body_style(13.5, 600.0))
+                        .color(t.text_secondary),
+                );
+
+            if transfers.is_empty() {
+                transfers_section = transfers_section.child(
+                    text("Rincian entri transfer tidak tersedia.")
+                        .font(body_style(12.5, 400.0))
+                        .color(t.text_muted),
+                );
+            } else {
+                let transfer_rows = col()
+                    .key("riwayat-detail-transfers")
+                    .w_full()
+                    .radius(8.0)
+                    .fill(t.bg_subtle)
+                    .border(1.0, t.border)
+                    .children(transfers.iter().enumerate().map(|(idx, entry)| {
+                        let is_last = idx + 1 == transfers.len();
+                        let mut r = row()
+                            .w_full()
+                            .justify_between()
+                            .items_center()
+                            .gap(12.0)
+                            .px(14.0)
+                            .py(10.0);
+                        if !is_last {
+                            r = r.border_sides([0.0, 0.0, 1.0, 0.0], t.border);
+                        }
+                        let mut left = col()
                             .grow(1.0)
                             .min_w(0.0)
                             .gap(2.0)
                             .child(
-                                text(&item.name_snapshot)
+                                text(transfer_kind_label(&entry.kind))
                                     .font(body_style(13.5, 600.0))
-                                    .color(t.text_primary)
-                                    .wrap(),
+                                    .color(t.text_primary),
                             )
                             .child(
                                 text(format!(
-                                    "{} {} × {}",
-                                    format_qty(Some(item.qty as f64), 0),
-                                    item.unit_snapshot,
-                                    format_rupiah_i64(item.unit_price),
+                                    "Nominal: {} • Admin: {}",
+                                    format_rupiah_i64(entry.amount),
+                                    format_rupiah_i64(entry.fee),
                                 ))
                                 .font(body_style(12.0, 400.0))
-                                .color(t.text_muted),
-                            ),
-                    )
-                    .child(
-                        text(format_rupiah_i64(item.subtotal))
-                            .font(body_style(13.5, 600.0))
-                            .color(t.text_primary),
-                    )
-                }));
-            items_section = items_section.child(item_rows);
+                                .color(t.text_muted)
+                                .wrap(),
+                            );
+                        if let Some(note) = entry
+                            .note
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|n| !n.is_empty())
+                        {
+                            left = left.child(
+                                text(format!("Catatan: {note}"))
+                                    .font(body_style(12.0, 400.0))
+                                    .color(t.text_secondary)
+                                    .wrap(),
+                            );
+                        }
+                        r.child(left).child(
+                            text(format_rupiah_i64(entry.amount.saturating_add(entry.fee)))
+                                .font(body_style(13.5, 600.0))
+                                .color(t.text_primary),
+                        )
+                    }));
+                transfers_section = transfers_section.child(transfer_rows);
+            }
+            modal = modal.child(transfers_section);
         }
-        modal = modal.child(items_section);
 
-        let totals_card = col()
-            .w_full()
-            .px(14.0)
-            .py(6.0)
-            .radius(8.0)
-            .fill(t.bg_subtle)
-            .border(1.0, t.border)
-            .child(info_row("Total", &format_rupiah_i64(trx.total), t))
-            .child(info_row("Dibayar", &format_rupiah_i64(trx.paid), t))
-            .child(info_row("Kembalian", &format_rupiah_i64(trx.change), t));
+        let totals_card = if is_transfer_trx {
+            let service_subtotal: i64 = items.iter().map(|i| i.subtotal).sum();
+            let transfer_amount_sum: i64 = if !transfers.is_empty() {
+                transfers.iter().map(|tr| tr.amount).sum()
+            } else {
+                trx.pass_through
+            };
+            let transfer_fee_sum: i64 = if !transfers.is_empty() {
+                transfers.iter().map(|tr| tr.fee).sum()
+            } else {
+                transaction_revenue(trx).saturating_sub(service_subtotal)
+            };
+            let store_revenue = transaction_revenue(trx);
+
+            let revenue_row = row()
+                .key("riwayat-detail-store-revenue")
+                .w_full()
+                .justify_between()
+                .items_center()
+                .py(8.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+                .child(
+                    text("Pendapatan toko")
+                        .font(body_style(13.5, 600.0))
+                        .color(t.text_primary),
+                )
+                .child(
+                    text(format_rupiah_i64(store_revenue))
+                        .font(body_style(13.5, 700.0))
+                        .color(t.success),
+                );
+
+            col()
+                .key("riwayat-detail-totals")
+                .w_full()
+                .px(14.0)
+                .py(6.0)
+                .radius(8.0)
+                .fill(t.bg_subtle)
+                .border(1.0, t.border)
+                .child(info_row(
+                    "Subtotal layanan",
+                    &format_rupiah_i64(service_subtotal),
+                    t,
+                ))
+                .child(info_row(
+                    "Nominal transfer (diteruskan)",
+                    &format_rupiah_i64(transfer_amount_sum),
+                    t,
+                ))
+                .child(info_row(
+                    "Biaya admin",
+                    &format_rupiah_i64(transfer_fee_sum),
+                    t,
+                ))
+                .child(info_row(
+                    "Total dibayar pelanggan",
+                    &format_rupiah_i64(trx.total),
+                    t,
+                ))
+                .child(revenue_row)
+                .child(info_row("Dibayar", &format_rupiah_i64(trx.paid), t))
+                .child(info_row("Kembalian", &format_rupiah_i64(trx.change), t))
+        } else {
+            col()
+                .key("riwayat-detail-totals")
+                .w_full()
+                .px(14.0)
+                .py(6.0)
+                .radius(8.0)
+                .fill(t.bg_subtle)
+                .border(1.0, t.border)
+                .child(info_row("Total", &format_rupiah_i64(trx.total), t))
+                .child(info_row("Dibayar", &format_rupiah_i64(trx.paid), t))
+                .child(info_row("Kembalian", &format_rupiah_i64(trx.change), t))
+        };
         modal = modal.child(totals_card);
 
         if trx.status == "selesai" {

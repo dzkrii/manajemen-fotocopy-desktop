@@ -240,6 +240,17 @@ pub(crate) fn payment_method_label_str(raw: &str) -> &'static str {
     }
 }
 
+/// Mengembalikan label Bahasa Indonesia untuk jenis entri transfer.
+pub(crate) fn transfer_kind_label(raw: &str) -> &'static str {
+    match raw {
+        "transfer_bank" => "Transfer Bank",
+        "tarik_tunai" => "Tarik Tunai",
+        "topup_ewallet" => "Top Up E-Wallet",
+        "bayar_tagihan" => "Bayar Tagihan",
+        _ => "Lainnya",
+    }
+}
+
 /// Menentukan apakah transaksi memiliki layanan transfer (`pass_through > 0` atau ada entri `transfers`).
 pub(crate) fn has_transfer(trx: &Transaction) -> bool {
     trx.pass_through > 0 || trx.transfers.as_ref().is_some_and(|items| !items.is_empty())
