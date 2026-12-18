@@ -76,10 +76,11 @@ pub struct SummaryMetrics {
     pub completed_count: usize,
     pub void_count: usize,
     pub revenue: i64,
+    pub transfer_tx_count: usize,
 }
 
 impl SummaryMetrics {
-    /// Menghitung jumlah transaksi dan total omzet hanya untuk transaksi berstatus `"selesai"`.
+    /// Menghitung jumlah transaksi dan total omzet (`total - pass_through`) hanya untuk transaksi berstatus `"selesai"`.
     pub fn compute(transactions: &[Transaction]) -> Self {
         let mut out = Self {
             total_count: transactions.len(),
@@ -88,7 +89,10 @@ impl SummaryMetrics {
         for trx in transactions {
             if trx.status == "selesai" {
                 out.completed_count += 1;
-                out.revenue = out.revenue.saturating_add(trx.total);
+                out.revenue = out.revenue.saturating_add(transaction_revenue(trx));
+                if has_transfer(trx) {
+                    out.transfer_tx_count += 1;
+                }
             } else if trx.status == "batal" {
                 out.void_count += 1;
             }
@@ -234,6 +238,16 @@ pub(crate) fn payment_method_label_str(raw: &str) -> &'static str {
         "qris" => payment_method_label(PaymentMethod::Qris),
         _ => payment_method_label(PaymentMethod::Tunai),
     }
+}
+
+/// Menentukan apakah transaksi memiliki layanan transfer (`pass_through > 0` atau ada entri `transfers`).
+pub(crate) fn has_transfer(trx: &Transaction) -> bool {
+    trx.pass_through > 0 || trx.transfers.as_ref().is_some_and(|items| !items.is_empty())
+}
+
+/// Mengembalikan pendapatan toko dari transaksi (`total - pass_through`).
+pub(crate) fn transaction_revenue(trx: &Transaction) -> i64 {
+    trx.total.saturating_sub(trx.pass_through)
 }
 
 /// Label status transaksi berbahasa Indonesia dari string database.

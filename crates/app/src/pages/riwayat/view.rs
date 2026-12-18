@@ -2,6 +2,7 @@
 //! modal rincian transaksi, dan dialog konfirmasi pembatalan.
 
 use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
 
 use fotocopy_core::transactions::Transaction;
 use rune::{Align, Cx, El, TextStyle, col, el, row, text};
@@ -12,10 +13,10 @@ use rune_kit::{
 
 use super::{
     PAGE_SIZE, QuickRange, SummaryMetrics, apply_quick_range, close_detail, confirm_void,
-    date_value_to_ymd, indonesian_date_labels, load_transactions, on_date_filter_changed,
-    on_status_filter_changed, open_detail, payment_method_label_str, quick_range_hint,
-    range_summary_value, request_void, reset_all_filters, split_note_and_void_reason,
-    status_label_str, today_date_value,
+    date_value_to_ymd, has_transfer, indonesian_date_labels, load_transactions,
+    on_date_filter_changed, on_status_filter_changed, open_detail, payment_method_label_str,
+    quick_range_hint, range_summary_value, request_void, reset_all_filters,
+    split_note_and_void_reason, status_label_str, today_date_value, transaction_revenue,
 };
 use crate::format::{format_date_time, format_qty, format_rupiah_i64};
 use crate::pages::{body_style, info_row, page_header, section_card, summary_tile};
@@ -28,6 +29,15 @@ use crate::{AppState, app_ctx, icons};
 
 const TABLE_HEADER_HEIGHT: f32 = 36.0;
 const TABLE_ROW_HEIGHT: f32 = 40.0;
+const TABLE_TRANSFER_ROW_HEIGHT: f32 = 52.0;
+
+fn row_height_for(trx: &Transaction) -> f32 {
+    if transaction_revenue(trx) != trx.total {
+        TABLE_TRANSFER_ROW_HEIGHT
+    } else {
+        TABLE_ROW_HEIGHT
+    }
+}
 
 fn status_badge(status: &str, k: &Kit) -> El {
     let variant = if status == "batal" {
@@ -58,7 +68,13 @@ fn loading_box(key: &str, message: &str, t: &ThemeTokens) -> El {
         )
 }
 
-fn filter_card(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) -> El {
+fn filter_card(
+    s: &AppState,
+    narrow: bool,
+    t: &ThemeTokens,
+    k: &Kit,
+    overlays: &mut Vec<El>,
+) -> El {
     let r = &s.riwayat;
     let today = today_date_value();
     let labels = indonesian_date_labels();
@@ -160,9 +176,27 @@ fn filter_card(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) -
                 .build(k),
         );
 
-    let mut card = section_card(t, k)
-        .key("riwayat-filter-card")
-        .child(
+    let mut card = section_card(t, k).key("riwayat-filter-card");
+    if narrow {
+        card = card
+            .child(
+                row()
+                    .w_full()
+                    .gap(12.0)
+                    .items_end()
+                    .child(col().grow(1.0).min_w(0.0).child(date_from_el))
+                    .child(col().grow(1.0).min_w(0.0).child(date_to_el)),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(12.0)
+                    .items_end()
+                    .child(col().grow(1.0).min_w(0.0).child(status_el))
+                    .child(quick_control),
+            );
+    } else {
+        card = card.child(
             row()
                 .w_full()
                 .gap(12.0)
@@ -172,6 +206,7 @@ fn filter_card(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) -
                 .child(col().grow(1.0).min_w(0.0).child(status_el))
                 .child(quick_control),
         );
+    }
 
     if let Some(err) = &r.range_error {
         card = card.child(
@@ -201,6 +236,12 @@ fn summary_cards(s: &AppState, t: &ThemeTokens) -> El {
         format!("{} selesai", metrics.completed_count)
     };
 
+    let revenue_hint = if metrics.transfer_tx_count > 0 {
+        "Transaksi selesai • di luar nominal transfer"
+    } else {
+        "Hanya transaksi selesai"
+    };
+
     row()
         .key("riwayat-summary-row")
         .w_full()
@@ -215,7 +256,7 @@ fn summary_cards(s: &AppState, t: &ThemeTokens) -> El {
         .child(summary_tile(
             "Omzet periode",
             &format_rupiah_i64(metrics.revenue),
-            "Hanya transaksi selesai",
+            revenue_hint,
             t,
         ))
 }
@@ -300,15 +341,29 @@ fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     }
 
     let metrics = PagerMetrics::compute(r.page, r.transactions.len(), PAGE_SIZE);
-    let visible_len = metrics.range().len();
+    let visible_slice = metrics.slice(&r.transactions);
     let offset = metrics.range().start;
-    let table_height = TABLE_HEADER_HEIGHT + (visible_len as f32 * TABLE_ROW_HEIGHT) + 2.0;
+    let rows_height: f32 = visible_slice.iter().map(row_height_for).sum();
+    let table_height = TABLE_HEADER_HEIGHT + rows_height + 2.0;
+
+    let mut heights_hasher = std::collections::hash_map::DefaultHasher::new();
+    r.page.hash(&mut heights_hasher);
+    visible_slice.len().hash(&mut heights_hasher);
+    for trx in visible_slice {
+        trx.id.hash(&mut heights_hasher);
+        trx.total.hash(&mut heights_hasher);
+        trx.pass_through.hash(&mut heights_hasher);
+    }
+    let heights_version = heights_hasher.finish();
 
     let style = TableStyle {
         header_height: TABLE_HEADER_HEIGHT,
         row_height: TABLE_ROW_HEIGHT,
         ..TableStyle::from_kit(k)
     };
+    let mono_font = style.mono;
+    let cell_font = style.font;
+    let theme_copy = *t;
 
     let kit = k.clone();
     let table_el = Table::new(
@@ -327,30 +382,89 @@ fn transactions_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     .name("Daftar transaksi")
     .style(style)
     .zebra(true)
+    .virtual_row_heights(move |s: &AppState, i| {
+        let m = PagerMetrics::compute(s.riwayat.page, s.riwayat.transactions.len(), PAGE_SIZE);
+        Some(row_height_for(&s.riwayat.transactions[m.range().start + i]))
+    })
+    .virtual_row_heights_version(heights_version)
     .column(
         TableColumn::new("number", "Nomor")
-            .width(156.0)
-            .min(130.0)
+            .width(152.0)
+            .min(124.0)
             .row_header(true),
     )
-    .column(TableColumn::new("time", "Waktu").width(142.0).min(120.0))
-    .column(TableColumn::new("customer", "Pelanggan").flex(1.4).min(130.0))
-    .column(TableColumn::new("method", "Metode").width(90.0).min(72.0))
+    .column(TableColumn::new("time", "Waktu").width(136.0).min(112.0))
+    .column(TableColumn::new("customer", "Pelanggan").flex(1.4).min(112.0))
+    .column(TableColumn::new("method", "Metode").width(84.0).min(66.0))
     .column(
         TableColumn::new("total", "Total")
-            .width(120.0)
-            .min(96.0)
+            .width(158.0)
+            .min(128.0)
             .align(Align::End),
     )
-    .column(TableColumn::new("status", "Status").width(96.0).min(80.0))
+    .column(TableColumn::new("status", "Status").width(92.0).min(76.0))
     .cell(move |s: &AppState, i, col_id| {
         let trx = &s.riwayat.transactions[offset + i];
         match col_id {
             "number" => rune_kit::Cell::text(&trx.number).mono(),
             "time" => rune_kit::Cell::text(format_date_time(&trx.created_at)),
-            "customer" => rune_kit::Cell::text(customer_display(trx)),
+            "customer" => {
+                if has_transfer(trx) {
+                    let name = customer_display(trx);
+                    let badge = Badge::new("Transfer")
+                        .variant(BadgeVariant::Accent)
+                        .non_live()
+                        .build(&kit)
+                        .key(format!("riwayat-transfer-badge-{}", trx.id));
+                    rune_kit::Cell::el(
+                        row()
+                            .w_full()
+                            .gap(6.0)
+                            .items_center()
+                            .child(
+                                el().grow(1.0).min_w(0.0).child(
+                                    text(name)
+                                        .font(cell_font)
+                                        .color(theme_copy.text_primary)
+                                        .truncate(),
+                                ),
+                            )
+                            .child(badge),
+                    )
+                    .label(format!("{name} (Transfer)"))
+                } else {
+                    rune_kit::Cell::text(customer_display(trx))
+                }
+            }
             "method" => rune_kit::Cell::text(payment_method_label_str(&trx.payment_method)),
-            "total" => rune_kit::Cell::text(format_rupiah_i64(trx.total)).mono(),
+            "total" => {
+                let revenue = transaction_revenue(trx);
+                if revenue != trx.total {
+                    let revenue_text = format!("Pendapatan: {}", format_rupiah_i64(revenue));
+                    let total_cell = col()
+                        .w_full()
+                        .items_end()
+                        .gap(1.0)
+                        .help(revenue_text.clone())
+                        .child(
+                            text(format_rupiah_i64(trx.total))
+                                .font(mono_font)
+                                .color(theme_copy.text_primary)
+                                .single_line(),
+                        )
+                        .child(
+                            text(&revenue_text)
+                                .key(format!("riwayat-row-revenue-{}", trx.id))
+                                .font(body_style(11.0, 500.0))
+                                .color(theme_copy.text_muted)
+                                .truncate(),
+                        );
+                    rune_kit::Cell::el(total_cell)
+                        .label(format!("{}, {}", format_rupiah_i64(trx.total), revenue_text))
+                } else {
+                    rune_kit::Cell::text(format_rupiah_i64(trx.total)).mono()
+                }
+            }
             _ => rune_kit::Cell::el(status_badge(&trx.status, &kit))
                 .label(status_label_str(&trx.status))
                 .fit_width(72.0),
@@ -632,13 +746,15 @@ fn void_confirm_dialog(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Ve
 /// Merender seluruh halaman Riwayat transaksi.
 pub fn render(
     s: &AppState,
-    _cx: &mut Cx<AppState>,
+    cx: &mut Cx<AppState>,
     t: &ThemeTokens,
     k: &Kit,
     overlays: &mut Vec<El>,
 ) -> El {
     let r = &s.riwayat;
     let _ = date_value_to_ymd;
+    let (window_w, _) = cx.window_size();
+    let narrow = window_w < 900.0;
 
     // Modal detail dirender sebelum ConfirmDialog agar ConfirmDialog selalu berada di lapisan paling atas.
     detail_modal(s, t, k, overlays);
@@ -674,7 +790,7 @@ pub fn render(
                 )
                 .child(reload_btn),
         )
-        .child(filter_card(s, t, k, overlays))
+        .child(filter_card(s, narrow, t, k, overlays))
         .child(summary_cards(s, t))
         .child(transactions_card(s, t, k))
 }
