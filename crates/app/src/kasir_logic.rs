@@ -44,6 +44,55 @@ pub fn filter_services<'a>(
         .collect()
 }
 
+/// Daftar jenis layanan transfer yang didukung backend `fotocopy-core`.
+pub const TRANSFER_KINDS: [(&str, &str); 5] = [
+    ("transfer_bank", "Transfer Bank"),
+    ("tarik_tunai", "Tarik Tunai"),
+    ("topup_ewallet", "Top Up E-Wallet"),
+    ("bayar_tagihan", "Bayar Tagihan"),
+    ("lainnya", "Lainnya"),
+];
+
+/// Label Bahasa Indonesia untuk kode jenis transfer.
+pub fn transfer_kind_label(kind: &str) -> &'static str {
+    TRANSFER_KINDS
+        .iter()
+        .find(|(code, _)| *code == kind)
+        .map(|(_, label)| *label)
+        .unwrap_or("Lainnya")
+}
+
+/// Memvalidasi dan membentuk `TransferLine` sesuai aturan core.
+pub fn validate_transfer_line(
+    kind: &str,
+    amount: i64,
+    fee: i64,
+    note: &str,
+) -> Result<TransferLine, String> {
+    if !TRANSFER_KINDS.iter().any(|(code, _)| *code == kind) {
+        return Err("Jenis transfer tidak valid.".into());
+    }
+    if amount <= 0 {
+        return Err("Nominal transfer harus lebih dari 0.".into());
+    }
+    if fee < 0 {
+        return Err("Biaya admin tidak boleh negatif.".into());
+    }
+    let trimmed = note.trim();
+    if trimmed.chars().count() > 200 {
+        return Err("Catatan transfer maksimal 200 karakter.".into());
+    }
+    if amount.checked_add(fee).is_none() {
+        return Err("Nominal dan biaya admin terlalu besar.".into());
+    }
+    Ok(TransferLine {
+        kind: kind.to_string(),
+        amount,
+        fee,
+        note: (!trimmed.is_empty()).then(|| trimmed.to_string()),
+    })
+}
+
 /// Menentukan apakah ubin khusus "Transfer / BRILink" tampil untuk kata kunci pencarian.
 pub fn transfer_tile_matches_query(query: &str) -> bool {
     let tokens: Vec<String> = query
@@ -175,6 +224,25 @@ impl KasirCart {
     pub fn remove(&mut self, id: &str) {
         self.submit_error = None;
         self.cart.retain(|e| e.service.id != id);
+        self.sync_paid();
+    }
+    pub fn add_transfer(&mut self, line: TransferLine) {
+        self.submit_error = None;
+        self.transfers.push(line);
+        self.sync_paid();
+    }
+    pub fn update_transfer(&mut self, index: usize, line: TransferLine) {
+        self.submit_error = None;
+        if let Some(slot) = self.transfers.get_mut(index) {
+            *slot = line;
+        }
+        self.sync_paid();
+    }
+    pub fn remove_transfer(&mut self, index: usize) {
+        self.submit_error = None;
+        if index < self.transfers.len() {
+            self.transfers.remove(index);
+        }
         self.sync_paid();
     }
     pub fn clear(&mut self) {
@@ -482,5 +550,34 @@ mod transfer_tests {
         assert!(!transfer_tile_matches_query("fotocopy"));
         assert!(!transfer_tile_matches_query("jilid"));
         assert!(!transfer_tile_matches_query("transfer xyz"));
+    }
+
+    #[test]
+    fn validasi_dan_mutasi_transfer_keranjang() {
+        assert_eq!(transfer_kind_label("transfer_bank"), "Transfer Bank");
+        assert_eq!(transfer_kind_label("tarik_tunai"), "Tarik Tunai");
+        assert_eq!(transfer_kind_label("topup_ewallet"), "Top Up E-Wallet");
+        assert_eq!(transfer_kind_label("bayar_tagihan"), "Bayar Tagihan");
+        assert_eq!(transfer_kind_label("lainnya"), "Lainnya");
+
+        assert!(validate_transfer_line("transfer_bank", 0, 5000, "").is_err());
+        assert!(validate_transfer_line("transfer_bank", 50_000, -1, "").is_err());
+        let too_long = "a".repeat(201);
+        assert!(validate_transfer_line("transfer_bank", 50_000, 5000, &too_long).is_err());
+
+        let exact_200 = "b".repeat(200);
+        let ok = validate_transfer_line("topup_ewallet", 100_000, 0, &format!("  {exact_200}  ")).unwrap();
+        assert_eq!(ok.note.as_deref(), Some(exact_200.as_str()));
+
+        let mut cart = KasirCart::new();
+        cart.set_payment_method("qris");
+        cart.add_transfer(ok);
+        assert_eq!(cart.paid(), 100_000);
+        let updated = validate_transfer_line("tarik_tunai", 200_000, 5_000, "Budi").unwrap();
+        cart.update_transfer(0, updated);
+        assert_eq!(cart.paid(), 205_000);
+        cart.remove_transfer(0);
+        assert!(cart.transfers.is_empty());
+        assert_eq!(cart.paid(), 0);
     }
 }
