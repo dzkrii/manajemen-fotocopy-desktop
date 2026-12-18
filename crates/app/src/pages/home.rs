@@ -472,3 +472,73 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
         .child(spacer())
         .child(switcher)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use rune::{Env, Runtime};
+
+    use super::*;
+    use crate::theme::{ThemeId, ThemePreference, theme_tokens};
+    use crate::{Screen, view};
+
+    #[test]
+    fn enam_ubin_beranda_dan_deskripsi_ter_render_di_lebar_640_900_1920() {
+        assert_eq!(home_grid_cols(640.0), 3);
+        assert_eq!(home_grid_cols(900.0), 3);
+        assert_eq!(home_grid_cols(1920.0), 6);
+
+        for theme in [ThemeId::Terang, ThemeId::Gelap] {
+            for (w, h) in [(640.0, 620.0), (900.0, 680.0), (1920.0, 1080.0)] {
+                let state = AppState {
+                    screen: Screen::Home,
+                    theme_pref: ThemePreference::Theme(theme),
+                    store_name: "Fotocopy Berkah Jaya".to_string(),
+                    ..Default::default()
+                };
+                let mut rt = Runtime::new(state, view, (w, h), Env::default()).strict_keys(true);
+                rt.frame(0.0);
+
+                assert!(rt.find("home-screen").is_some());
+                assert!(rt.find("home-grid").is_some());
+                let tree = rt.accessibility_json().to_string();
+
+                for page in NavPage::ALL {
+                    let slug = page.slug();
+                    assert!(
+                        rt.find(&format!("home-{slug}")).is_some(),
+                        "ubin home-{slug} harus tampil pada {w}x{h} ({theme:?})"
+                    );
+                    assert!(
+                        rt.find(&format!("home-{slug}-icon-box")).is_some(),
+                        "kotak ikon home-{slug}-icon-box harus tampil pada {w}x{h} ({theme:?})"
+                    );
+                    assert!(
+                        rt.find(&format!("home-{slug}-desc")).is_some(),
+                        "deskripsi home-{slug}-desc harus tampil pada {w}x{h} ({theme:?})"
+                    );
+                    assert!(tree.contains(page.label()));
+                    assert!(tree.contains(module_description(page)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn enam_modul_memiliki_identitas_warna_berbeda() {
+        let t = theme_tokens(ThemeId::Gelap);
+        let distinct_tops: HashSet<[u32; 3]> = NavPage::ALL
+            .into_iter()
+            .map(|page| {
+                let mp = module_palette(page, &t);
+                [
+                    mp.tile_top.r.to_bits(),
+                    mp.tile_top.g.to_bits(),
+                    mp.tile_top.b.to_bits(),
+                ]
+            })
+            .collect();
+        assert_eq!(distinct_tops.len(), NavPage::ALL.len());
+    }
+}

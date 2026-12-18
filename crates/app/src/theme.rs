@@ -376,7 +376,7 @@ fn dark_modules() -> ModulePalette {
             tile_bottom: Color::srgb(0x0b6b63),
             accent: Color::srgb(0x2dd4bf),
             accent_border: rgba(45, 212, 191, 0.46),
-            accent_soft: rgba(45, 212, 191, 0.15),
+            accent_soft: rgba(45, 212, 191, 0.08),
             shadow: rgba(4, 24, 22, 0.50),
         },
         riwayat: ModuleTilePalette {
@@ -384,7 +384,7 @@ fn dark_modules() -> ModulePalette {
             tile_bottom: Color::srgb(0x5438b0),
             accent: Color::srgb(0xb49cfc),
             accent_border: rgba(180, 156, 252, 0.46),
-            accent_soft: rgba(180, 156, 252, 0.15),
+            accent_soft: rgba(180, 156, 252, 0.08),
             shadow: rgba(12, 8, 30, 0.50),
         },
         layanan: ModuleTilePalette {
@@ -392,7 +392,7 @@ fn dark_modules() -> ModulePalette {
             tile_bottom: Color::srgb(0xad4611),
             accent: Color::srgb(0xfb923c),
             accent_border: rgba(251, 146, 60, 0.46),
-            accent_soft: rgba(251, 146, 60, 0.15),
+            accent_soft: rgba(251, 146, 60, 0.08),
             shadow: rgba(28, 12, 4, 0.50),
         },
         stok: ModuleTilePalette {
@@ -400,7 +400,7 @@ fn dark_modules() -> ModulePalette {
             tile_bottom: Color::srgb(0x8d4e05),
             accent: Color::srgb(0xfbbf24),
             accent_border: rgba(251, 191, 36, 0.46),
-            accent_soft: rgba(251, 191, 36, 0.15),
+            accent_soft: rgba(251, 191, 36, 0.08),
             shadow: rgba(24, 14, 3, 0.50),
         },
         laporan: ModuleTilePalette {
@@ -408,7 +408,7 @@ fn dark_modules() -> ModulePalette {
             tile_bottom: Color::srgb(0x1a53ad),
             accent: Color::srgb(0x60a5fa),
             accent_border: rgba(96, 165, 250, 0.46),
-            accent_soft: rgba(96, 165, 250, 0.15),
+            accent_soft: rgba(96, 165, 250, 0.08),
             shadow: rgba(6, 16, 36, 0.50),
         },
         pengaturan: ModuleTilePalette {
@@ -416,7 +416,7 @@ fn dark_modules() -> ModulePalette {
             tile_bottom: Color::srgb(0x3f4c5e),
             accent: Color::srgb(0xcbd5e1),
             accent_border: rgba(148, 163, 184, 0.46),
-            accent_soft: rgba(148, 163, 184, 0.15),
+            accent_soft: rgba(148, 163, 184, 0.08),
             shadow: rgba(8, 12, 20, 0.50),
         },
     }
@@ -830,6 +830,74 @@ mod tests {
             assert_eq!(kit.c.bg_base, tokens.bg_surface);
             assert_eq!(kit.c.text_base, tokens.text_primary);
             assert_eq!(kit.c.border_focus, tokens.focus_ring);
+        }
+    }
+
+    fn relative_luminance(c: Color) -> f64 {
+        0.2126 * f64::from(c.r) + 0.7152 * f64::from(c.g) + 0.0722 * f64::from(c.b)
+    }
+
+    fn contrast_ratio(a: Color, b: Color) -> f64 {
+        let la = relative_luminance(a);
+        let lb = relative_luminance(b);
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    fn blend_over(fg: Color, bg: Color) -> Color {
+        bg.mix(fg, fg.a).alpha(1.0)
+    }
+
+    #[test]
+    fn module_palettes_meet_contrast_requirements() {
+        for def in all_themes() {
+            let t = theme_tokens(def.id);
+            let card_bg = if t.kind == ThemeKind::Dark {
+                t.bg_subtle
+            } else {
+                t.bg_surface
+            };
+            assert!(
+                contrast_ratio(t.text_primary, card_bg) >= 4.5,
+                "teks utama kurang kontras pada tema {}",
+                def.slug
+            );
+            assert!(
+                contrast_ratio(t.text_muted, card_bg) >= 4.5,
+                "teks deskripsi kurang kontras pada tema {}",
+                def.slug
+            );
+
+            let mods = [
+                ("kasir", t.modules.kasir),
+                ("riwayat", t.modules.riwayat),
+                ("layanan", t.modules.layanan),
+                ("stok", t.modules.stok),
+                ("laporan", t.modules.laporan),
+                ("pengaturan", t.modules.pengaturan),
+            ];
+            for (name, mp) in mods {
+                assert!(
+                    contrast_ratio(Color::WHITE, mp.tile_top) >= 3.0,
+                    "ikon putih kurang kontras di tile_top {name} ({})",
+                    def.slug
+                );
+                assert!(
+                    contrast_ratio(Color::WHITE, mp.tile_bottom) >= 3.0,
+                    "ikon putih kurang kontras di tile_bottom {name} ({})",
+                    def.slug
+                );
+                assert!(
+                    contrast_ratio(mp.accent, t.bg_surface) >= 4.5,
+                    "aksen {name} kurang kontras di bg_surface ({})",
+                    def.slug
+                );
+                let soft_bg = blend_over(mp.accent_soft, t.bg_surface);
+                assert!(
+                    contrast_ratio(mp.accent, soft_bg) >= 4.5,
+                    "aksen {name} kurang kontras di accent_soft ({})",
+                    def.slug
+                );
+            }
         }
     }
 }
