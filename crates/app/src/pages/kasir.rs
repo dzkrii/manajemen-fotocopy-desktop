@@ -106,15 +106,10 @@ pub(super) fn sanitize_digits(raw: &str) -> String {
 }
 
 pub(super) fn sanitize_signed_digits(raw: &str) -> String {
-    let mut out = String::new();
-    for (idx, ch) in raw.chars().enumerate() {
-        if ch == '-' && idx == 0 {
-            out.push(ch);
-        } else if ch.is_ascii_digit() {
-            out.push(ch);
-        }
-    }
-    out
+    raw.chars()
+        .enumerate()
+        .filter_map(|(idx, ch)| ((ch == '-' && idx == 0) || ch.is_ascii_digit()).then_some(ch))
+        .collect()
 }
 
 pub(super) fn parse_signed_digits(raw: &str) -> Option<i64> {
@@ -311,10 +306,10 @@ impl KasirState {
             editing_index: Some(index),
             kind: entry.kind.clone(),
             kind_select: SelectState::default(),
-            amount_edit: TextEdit::new(&format_rp_field_value(&amount_raw, false, false)),
+            amount_edit: TextEdit::new(format_rp_field_value(&amount_raw, false, false)),
             amount_raw,
             amount_focused: false,
-            fee_edit: TextEdit::new(&format_rp_field_value(&fee_raw, false, true)),
+            fee_edit: TextEdit::new(format_rp_field_value(&fee_raw, false, true)),
             fee_raw,
             fee_focused: false,
             note_edit: TextEdit::new(entry.note.as_deref().unwrap_or("")),
