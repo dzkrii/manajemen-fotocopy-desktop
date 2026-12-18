@@ -1329,7 +1329,6 @@ pub fn view(
     col()
         .key("page-pengaturan")
         .w_full()
-        .max_w(860.0)
         .gap(20.0)
         .child(
             row()

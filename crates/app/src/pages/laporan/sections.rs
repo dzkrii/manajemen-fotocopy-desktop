@@ -2103,7 +2103,6 @@ pub fn render_page(
     col()
         .key("page-laporan")
         .w_full()
-        .max_w(1280.0)
         .gap(20.0)
         .child(header_with_tabs(l, narrow, t, k))
         .child(body)
