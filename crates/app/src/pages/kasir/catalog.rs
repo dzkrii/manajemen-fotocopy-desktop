@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 
 use fotocopy_core::services::{PriceTier as CorePriceTier, Service};
-use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, spacer, text};
+use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ControlSize, Kit, TextInput};
 
 use crate::format::{
     SERVICE_CATEGORIES, ServiceCategory, category_label, format_qty, format_rupiah_i64, unit_label,
 };
-use crate::kasir_logic::KasirCart;
+use crate::kasir_logic::{KasirCart, transfer_tile_matches_query};
 use crate::pages::body_style;
 use crate::theme::{CategoryAccent, ThemeTokens};
 use crate::widgets::{EmptyState, ErrorBannerVariant, secondary_button_skin};
@@ -496,6 +496,7 @@ fn service_card(
         );
 
     let mut card = col()
+        .key(format!("kasir-service-wrap-{}", service.id))
         .w_full()
         .h_full()
         .min_w(0.0)
@@ -526,6 +527,120 @@ fn service_card(
     card
 }
 
+fn transfer_tile(transfer_count: usize, t: &ThemeTokens) -> El {
+    let pill = row()
+        .key("kasir-transfer-tile-pill")
+        .px(7.0)
+        .py(2.0)
+        .gap(5.0)
+        .items_center()
+        .radius(999.0)
+        .fill(t.bg_surface)
+        .border(1.0, t.success_border)
+        .child(icon(&icons::TRANSFER, 12.0).color(t.success))
+        .child(
+            text("BRILink")
+                .font(body_style(11.0, 700.0))
+                .color(t.success),
+        );
+
+    let mut top_row = row()
+        .w_full()
+        .justify_between()
+        .items_center()
+        .gap(6.0)
+        .child(pill);
+
+    if transfer_count > 0 {
+        top_row = top_row.child(
+            el().key("kasir-transfer-tile-badge")
+                .px(7.0)
+                .py(2.0)
+                .radius(999.0)
+                .fill(t.success)
+                .child(
+                    text(format!("{transfer_count}×"))
+                        .font(body_style(11.0, 700.0))
+                        .color(t.success_contrast),
+                ),
+        );
+    }
+
+    let main_area = col()
+        .grow(1.0)
+        .w_full()
+        .px(12.0)
+        .pt(11.0)
+        .pb(9.0)
+        .gap(6.0)
+        .child(top_row)
+        .child(
+            text("Transfer / BRILink")
+                .font(body_style(13.5, 700.0))
+                .color(t.text_primary)
+                .wrap(),
+        )
+        .child(
+            text("Transfer bank, tarik tunai, top up & tagihan")
+                .font(body_style(11.5, 500.0))
+                .color(t.text_secondary)
+                .wrap(),
+        )
+        .child(spacer());
+
+    let footer = row()
+        .w_full()
+        .px(10.0)
+        .py(7.0)
+        .justify_between()
+        .items_center()
+        .gap(6.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.success_border)
+        .fill(t.bg_surface)
+        .child(
+            text("Klik / Enter")
+                .font(body_style(11.0, 500.0))
+                .color(t.text_muted),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(4.0)
+                .px(8.0)
+                .py(3.0)
+                .radius(6.0)
+                .fill(t.success_soft)
+                .border(1.0, t.success_border)
+                .child(icon(&icons::PLUS, 11.0).color(t.success))
+                .child(
+                    text("Tambah")
+                        .font(body_style(11.5, 600.0))
+                        .color(t.success),
+                ),
+        );
+
+    col()
+        .key("kasir-transfer-tile")
+        .role("button")
+        .label("Tambah layanan Transfer atau BRILink")
+        .focusable(true)
+        .press_on_return()
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .radius(10.0)
+        .clip_rounded(10.0)
+        .fill(t.success_soft)
+        .hover_fill(t.bg_active)
+        .press_fill(t.bg_active)
+        .border(1.5, t.success_border)
+        .on_press(|s: &mut AppState, _tx: &mut Tx| {
+            s.kasir.open_add_transfer_modal();
+        })
+        .child(main_area)
+        .child(footer)
+}
+
 fn loading_skeleton(t: &ThemeTokens) -> El {
     el().key("kasir-catalog-loading")
         .role("status")
@@ -554,6 +669,7 @@ pub(super) fn view(s: &AppState, t: &ThemeTokens, k: &Kit, compact_vertical: boo
     let ks = &s.kasir;
     let filtered = ks.filtered_services();
     let filtered_count = filtered.len();
+    let show_transfer_tile = transfer_tile_matches_query(&ks.search_edit.text);
 
     let mut cart_qty: HashMap<&str, i64> = HashMap::new();
     for entry in &ks.cart.cart {
@@ -567,7 +683,7 @@ pub(super) fn view(s: &AppState, t: &ThemeTokens, k: &Kit, compact_vertical: boo
             .variant(ErrorBannerVariant::Empty)
             .on_retry(|s: &mut AppState| load_services(s))
             .build(t, k)
-    } else if ks.services.is_empty() {
+    } else if ks.services.is_empty() && !show_transfer_tile {
         let reload_btn = Button::new("Muat ulang")
             .skin(secondary_button_skin(t, k))
             .control_size(ControlSize::Regular)
@@ -582,7 +698,7 @@ pub(super) fn view(s: &AppState, t: &ThemeTokens, k: &Kit, compact_vertical: boo
             )
             .action(reload_btn)
             .build(t)
-    } else if filtered.is_empty() {
+    } else if filtered.is_empty() && !show_transfer_tile {
         let reset_btn = Button::new("Reset pencarian")
             .skin(secondary_button_skin(t, k))
             .control_size(ControlSize::Regular)
@@ -601,12 +717,16 @@ pub(super) fn view(s: &AppState, t: &ThemeTokens, k: &Kit, compact_vertical: boo
             .action(reset_btn)
             .build(t)
     } else {
-        let cards = filtered.into_iter().enumerate().map(|(idx, service)| {
+        let mut cards = Vec::with_capacity(filtered.len() + usize::from(show_transfer_tile));
+        if show_transfer_tile {
+            cards.push(transfer_tile(ks.cart.transfers.len(), t));
+        }
+        cards.extend(filtered.into_iter().enumerate().map(|(idx, service)| {
             let qty = cart_qty.get(service.id.as_str()).copied().unwrap_or(0);
             let tier_id = active_tier_id(service, qty);
             let highlighted = idx == ks.highlighted_index;
             service_card(service, qty, tier_id.as_deref(), highlighted, t)
-        });
+        }));
         el().key("kasir-catalog-grid")
             .role("region")
             .label("Daftar kartu layanan")

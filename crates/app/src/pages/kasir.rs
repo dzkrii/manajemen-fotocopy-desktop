@@ -3,6 +3,7 @@
 mod catalog;
 mod struk;
 mod success_modal;
+mod transfer_modal;
 #[cfg(test)]
 mod tests;
 
@@ -10,10 +11,11 @@ use std::collections::HashMap;
 
 use fotocopy_core::services::Service;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row};
+use rune_kit::SelectState;
 
 use crate::backend::UiError;
 use crate::format::format_rupiah_i64;
-use crate::kasir_logic::{KasirCart, filter_services};
+use crate::kasir_logic::{KasirCart, TransferLine, filter_services, validate_transfer_line};
 use crate::theme::ThemeTokens;
 use crate::{AppState, app_ctx};
 
@@ -37,6 +39,42 @@ pub struct KasirState {
     pub qty_edits: HashMap<String, TextEdit>,
     pub qty_focused_id: Option<String>,
     pub confirm_clear_open: bool,
+    pub transfer_modal: TransferModalState,
+}
+
+/// State form modal tambah/ubah entri Transfer / BRILink.
+pub struct TransferModalState {
+    pub open: bool,
+    pub editing_index: Option<usize>,
+    pub kind: String,
+    pub kind_select: SelectState,
+    pub amount_raw: String,
+    pub amount_edit: TextEdit,
+    pub amount_focused: bool,
+    pub fee_raw: String,
+    pub fee_edit: TextEdit,
+    pub fee_focused: bool,
+    pub note_edit: TextEdit,
+    pub error: Option<String>,
+}
+
+impl Default for TransferModalState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            editing_index: None,
+            kind: "transfer_bank".to_string(),
+            kind_select: SelectState::default(),
+            amount_raw: String::new(),
+            amount_edit: TextEdit::new(""),
+            amount_focused: false,
+            fee_raw: String::new(),
+            fee_edit: TextEdit::new(""),
+            fee_focused: false,
+            note_edit: TextEdit::new(""),
+            error: None,
+        }
+    }
 }
 
 impl Default for KasirState {
@@ -58,12 +96,70 @@ impl Default for KasirState {
             qty_edits: HashMap::new(),
             qty_focused_id: None,
             confirm_clear_open: false,
+            transfer_modal: TransferModalState::default(),
         }
     }
 }
 
 pub(super) fn sanitize_digits(raw: &str) -> String {
     raw.chars().filter(char::is_ascii_digit).collect()
+}
+
+pub(super) fn sanitize_signed_digits(raw: &str) -> String {
+    raw.chars()
+        .enumerate()
+        .filter_map(|(idx, ch)| ((ch == '-' && idx == 0) || ch.is_ascii_digit()).then_some(ch))
+        .collect()
+}
+
+pub(super) fn parse_signed_digits(raw: &str) -> Option<i64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "-" {
+        return Some(0);
+    }
+    trimmed.parse::<i64>().ok()
+}
+
+pub(super) fn set_edit_preserving_focus(
+    edit: &mut TextEdit,
+    next: String,
+    select_all_if_focused: bool,
+) {
+    if edit.text == next {
+        return;
+    }
+    let len = next.len();
+    edit.text = next;
+    if edit.focused && select_all_if_focused {
+        edit.anchor = 0;
+        edit.focus = len;
+    } else {
+        edit.anchor = edit.anchor.min(len);
+        edit.focus = edit.focus.min(len);
+    }
+}
+
+pub(super) fn format_rp_field_value(raw: &str, focused: bool, allow_zero: bool) -> String {
+    if focused {
+        return raw.to_string();
+    }
+    let Some(rest) = raw.strip_prefix('-') else {
+        let formatted = format_thousands_digits(raw);
+        if formatted.is_empty() && allow_zero && !raw.is_empty() {
+            return "0".to_string();
+        }
+        return formatted;
+    };
+    let formatted = format_thousands_digits(rest);
+    if formatted.is_empty() {
+        if allow_zero {
+            "0".to_string()
+        } else {
+            String::new()
+        }
+    } else {
+        format!("-{formatted}")
+    }
 }
 
 fn format_thousands_digits(digits: &str) -> String {
@@ -103,14 +199,14 @@ impl KasirState {
 
     /// Menyelaraskan tampilan `paid_edit` terhadap `cart.paid_input` dan status fokus.
     pub fn sync_paid_edit_from_cart(&mut self) {
-        if self.paid_focused {
-            self.paid_edit = TextEdit::new(&self.cart.paid_input);
+        let next = if self.paid_focused {
+            self.cart.paid_input.clone()
         } else if self.cart.paid() > 0 {
-            let formatted = format_thousands_digits(&self.cart.paid().to_string());
-            self.paid_edit = TextEdit::new(&formatted);
+            format_thousands_digits(&self.cart.paid().to_string())
         } else {
-            self.paid_edit = TextEdit::new("");
-        }
+            String::new()
+        };
+        set_edit_preserving_focus(&mut self.paid_edit, next, true);
     }
 
     /// Menyelaraskan `TextEdit` qty baris tertentu dari `cart`.
@@ -171,6 +267,7 @@ impl KasirState {
         self.cart.clear();
         self.confirm_clear_open = false;
         self.customer_open = false;
+        self.close_transfer_modal();
         self.qty_edits.clear();
         self.qty_focused_id = None;
         self.sync_all_edits_from_cart();
@@ -186,6 +283,94 @@ impl KasirState {
     /// Mengisi nominal bayar cepat lewat `KasirCart::set_quick_cash`.
     pub fn set_quick_cash(&mut self, amount: i64) {
         self.cart.set_quick_cash(amount);
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Membuka modal untuk menambah entri Transfer / BRILink baru.
+    pub fn open_add_transfer_modal(&mut self) {
+        self.transfer_modal = TransferModalState {
+            open: true,
+            ..TransferModalState::default()
+        };
+    }
+
+    /// Membuka modal untuk mengubah entri transfer pada indeks `index`.
+    pub fn open_edit_transfer_modal(&mut self, index: usize) {
+        let Some(entry) = self.cart.transfers.get(index) else {
+            return;
+        };
+        let amount_raw = entry.amount.to_string();
+        let fee_raw = entry.fee.to_string();
+        self.transfer_modal = TransferModalState {
+            open: true,
+            editing_index: Some(index),
+            kind: entry.kind.clone(),
+            kind_select: SelectState::default(),
+            amount_edit: TextEdit::new(format_rp_field_value(&amount_raw, false, false)),
+            amount_raw,
+            amount_focused: false,
+            fee_edit: TextEdit::new(format_rp_field_value(&fee_raw, false, true)),
+            fee_raw,
+            fee_focused: false,
+            note_edit: TextEdit::new(entry.note.as_deref().unwrap_or("")),
+            error: None,
+        };
+    }
+
+    /// Menutup modal Transfer / BRILink tanpa menyimpan perubahan.
+    pub fn close_transfer_modal(&mut self) {
+        self.transfer_modal.open = false;
+        self.transfer_modal.editing_index = None;
+        self.transfer_modal.kind_select.close();
+        self.transfer_modal.error = None;
+    }
+
+    /// Memvalidasi dan menyimpan entri transfer dari modal ke keranjang.
+    pub fn save_transfer_modal(&mut self) -> bool {
+        let Some(amount) = parse_signed_digits(&self.transfer_modal.amount_raw) else {
+            self.transfer_modal.error = Some("Nominal transfer terlalu besar.".to_string());
+            return false;
+        };
+        let Some(fee) = parse_signed_digits(&self.transfer_modal.fee_raw) else {
+            self.transfer_modal.error = Some("Biaya admin terlalu besar.".to_string());
+            return false;
+        };
+        let line = match validate_transfer_line(
+            &self.transfer_modal.kind,
+            amount,
+            fee,
+            &self.transfer_modal.note_edit.text,
+        ) {
+            Ok(line) => line,
+            Err(err) => {
+                self.transfer_modal.error = Some(err);
+                return false;
+            }
+        };
+        if let Some(idx) = self.transfer_modal.editing_index {
+            self.update_transfer(idx, line);
+        } else {
+            self.add_transfer(line);
+        }
+        self.close_transfer_modal();
+        true
+    }
+
+    /// Menambahkan entri transfer ke keranjang dan menyelaraskan tampilan bayar.
+    pub fn add_transfer(&mut self, line: TransferLine) {
+        self.cart.add_transfer(line);
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Mengubah entri transfer pada indeks `index` dan menyelaraskan tampilan bayar.
+    pub fn update_transfer(&mut self, index: usize, line: TransferLine) {
+        self.cart.update_transfer(index, line);
+        self.sync_paid_edit_from_cart();
+    }
+
+    /// Menghapus entri transfer pada indeks `index` dan menyelaraskan tampilan bayar.
+    pub fn remove_transfer(&mut self, index: usize) {
+        self.cart.remove_transfer(index);
         self.sync_paid_edit_from_cart();
     }
 }
@@ -233,9 +418,10 @@ pub fn submit_checkout(s: &mut AppState, tx: &mut Tx) {
         return;
     }
     let Some(input) = s.kasir.cart.create_input() else {
-        if !s.kasir.cart.cart.is_empty()
+        let has_items = !s.kasir.cart.cart.is_empty() || !s.kasir.cart.transfers.is_empty();
+        if has_items
             && s.kasir.cart.payment_method() == "tunai"
-            && s.kasir.cart.paid() < s.kasir.cart.total()
+            && s.kasir.cart.paid() < s.kasir.cart.grand_total()
         {
             tx.focus("kasir-paid-input", true);
         }
@@ -262,6 +448,7 @@ pub fn submit_checkout(s: &mut AppState, tx: &mut Tx) {
                     s.kasir.cart.record_success(trx);
                     s.kasir.confirm_clear_open = false;
                     s.kasir.customer_open = false;
+                    s.kasir.close_transfer_modal();
                     s.kasir.qty_edits.clear();
                     s.kasir.qty_focused_id = None;
                     s.kasir.sync_all_edits_from_cart();
@@ -290,7 +477,10 @@ pub fn submit_checkout(s: &mut AppState, tx: &mut Tx) {
 
 /// Pintasan `/` atau `F2`: memfokuskan dan memilih isi kolom pencarian layanan.
 pub fn on_shortcut_cari_layanan(s: &mut AppState, tx: &mut Tx) -> bool {
-    if s.kasir.cart.last_success.is_some() || s.kasir.confirm_clear_open {
+    if s.kasir.cart.last_success.is_some()
+        || s.kasir.confirm_clear_open
+        || s.kasir.transfer_modal.open
+    {
         return false;
     }
     tx.focus("kasir-search", true);
@@ -300,7 +490,10 @@ pub fn on_shortcut_cari_layanan(s: &mut AppState, tx: &mut Tx) -> bool {
 
 /// Pintasan `Ctrl+Enter`: memicu pembayaran cepat dari halaman Kasir.
 pub fn on_shortcut_bayar_cepat(s: &mut AppState, tx: &mut Tx) -> bool {
-    if s.kasir.cart.last_success.is_some() || s.kasir.confirm_clear_open {
+    if s.kasir.cart.last_success.is_some()
+        || s.kasir.confirm_clear_open
+        || s.kasir.transfer_modal.open
+    {
         return false;
     }
     submit_checkout(s, tx);
@@ -331,6 +524,7 @@ pub fn view(
     };
 
     success_modal::view(s.kasir.cart.last_success.as_ref(), t, k, overlays);
+    transfer_modal::view(s, win_w, t, k, overlays);
 
     let catalog_panel = catalog::view(s, t, k, compact_vertical);
     let struk_panel = struk::view(

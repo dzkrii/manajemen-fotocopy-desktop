@@ -8,7 +8,7 @@ use rune_kit::{
 use crate::format::{
     PAYMENT_METHODS, format_qty, format_rupiah_i64, resolve_effective_unit_price,
 };
-use crate::kasir_logic::{CartEntry, KasirCart};
+use crate::kasir_logic::{CartEntry, KasirCart, TransferLine, transfer_kind_label};
 use crate::pages::body_style;
 use crate::theme::ThemeTokens;
 use crate::widgets::{ConfirmDialog, primary_button_skin};
@@ -29,9 +29,31 @@ fn receipt_perforation(t: &ThemeTokens) -> El {
 }
 
 fn header_bar(ks: &KasirState, t: &ThemeTokens) -> El {
-    let rows_count = ks.cart.cart.len();
+    let rows_count = ks.cart.cart.len() + ks.cart.transfers.len();
     let total_items = ks.cart.total_items();
-    let disabled = ks.cart.cart.is_empty() || ks.cart.submitting;
+    let is_empty = ks.cart.cart.is_empty() && ks.cart.transfers.is_empty();
+    let disabled = is_empty || ks.cart.submitting;
+
+    let summary_text = if ks.cart.transfers.is_empty() {
+        format!(
+            "{} baris · {} qty",
+            format_qty(Some(rows_count as f64), 0),
+            format_qty(Some(total_items as f64), 0),
+        )
+    } else if ks.cart.cart.is_empty() {
+        format!(
+            "{} baris · {} transfer",
+            format_qty(Some(rows_count as f64), 0),
+            format_qty(Some(ks.cart.transfers.len() as f64), 0),
+        )
+    } else {
+        format!(
+            "{} baris · {} qty · {} transfer",
+            format_qty(Some(rows_count as f64), 0),
+            format_qty(Some(total_items as f64), 0),
+            format_qty(Some(ks.cart.transfers.len() as f64), 0),
+        )
+    };
 
     let mut clear_btn = row()
         .key("kasir-clear-btn")
@@ -93,13 +115,10 @@ fn header_bar(ks: &KasirState, t: &ThemeTokens) -> El {
                         .color(t.text_primary),
                 )
                 .child(
-                    text(format!(
-                        "{} baris · {} qty",
-                        format_qty(Some(rows_count as f64), 0),
-                        format_qty(Some(total_items as f64), 0),
-                    ))
-                    .font(body_style(11.0, 500.0))
-                    .color(t.text_muted),
+                    text(summary_text)
+                        .key("kasir-struk-count")
+                        .font(body_style(11.0, 500.0))
+                        .color(t.text_muted),
                 ),
         )
         .child(clear_btn)
@@ -464,6 +483,120 @@ fn receipt_line(
         .child(bottom_row)
 }
 
+fn transfer_receipt_line(
+    idx: usize,
+    entry: &TransferLine,
+    submitting: bool,
+    t: &ThemeTokens,
+    k: &Kit,
+) -> El {
+    let kind_label = transfer_kind_label(&entry.kind);
+    let line_total = entry.amount.saturating_add(entry.fee);
+
+    let mut edit_col = col()
+        .key(format!("kasir-transfer-edit-{idx}"))
+        .role("button")
+        .label(format!("Ubah {kind_label} {}", format_rupiah_i64(line_total)))
+        .focusable(!submitting)
+        .press_on_return()
+        .disabled(submitting)
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(4.0)
+        .gap(3.0)
+        .radius(6.0)
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .flex_wrap()
+                .gap(6.0)
+                .child(
+                    text(kind_label)
+                        .font(body_style(12.5, 700.0))
+                        .color(t.text_primary),
+                )
+                .child(
+                    Badge::new("BRILink")
+                        .variant(BadgeVariant::Success)
+                        .non_live()
+                        .build(k),
+                ),
+        )
+        .child(
+            text(format!(
+                "Nominal {} + Admin {}",
+                format_rupiah_i64(entry.amount),
+                format_rupiah_i64(entry.fee),
+            ))
+            .font(body_style(11.5, 500.0))
+            .color(t.text_secondary)
+            .wrap(),
+        );
+
+    if let Some(note) = entry.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        edit_col = edit_col.child(
+            text(note)
+                .key(format!("kasir-transfer-note-{idx}"))
+                .font(body_style(11.0, 400.0))
+                .color(t.text_muted)
+                .truncate(),
+        );
+    }
+
+    if !submitting {
+        edit_col = edit_col
+            .hover_fill(t.bg_hover)
+            .press_fill(t.bg_active)
+            .on_press(move |s: &mut AppState| {
+                s.kasir.open_edit_transfer_modal(idx);
+            });
+    }
+
+    let mut remove_btn = el()
+        .key(format!("kasir-transfer-remove-{idx}"))
+        .role("button")
+        .label(format!("Hapus {kind_label}"))
+        .focusable(!submitting)
+        .press_on_return()
+        .disabled(submitting)
+        .size(22.0, 22.0)
+        .center()
+        .radius(6.0)
+        .child(icon(&icons::CLOSE, 13.0).color(t.text_muted));
+
+    if !submitting {
+        remove_btn = remove_btn
+            .hover_fill(t.danger_soft)
+            .press_fill(t.bg_active)
+            .on_press(move |s: &mut AppState| {
+                s.kasir.remove_transfer(idx);
+            });
+    }
+
+    let right_col = col()
+        .items_end()
+        .gap(6.0)
+        .child(remove_btn)
+        .child(
+            text(format_rupiah_i64(line_total))
+                .key(format!("kasir-transfer-total-{idx}"))
+                .font(body_style(12.5, 700.0))
+                .color(t.text_primary),
+        );
+
+    row()
+        .key(format!("kasir-transfer-line-{idx}"))
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .gap(8.0)
+        .items_start()
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+        .child(edit_col)
+        .child(right_col)
+}
+
 struct QuickCashChip<'a> {
     key: String,
     label: &'a str,
@@ -516,10 +649,11 @@ fn quick_cash_chip(spec: QuickCashChip<'_>, t: &ThemeTokens) -> El {
 }
 
 fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
-    let total = ks.cart.total();
+    let is_empty = ks.cart.cart.is_empty() && ks.cart.transfers.is_empty();
+    let total = ks.cart.grand_total();
     let paid = ks.cart.paid();
     let is_cash = ks.cart.payment_method() == "tunai";
-    let is_insufficient = !ks.cart.cart.is_empty() && paid < total;
+    let is_insufficient = !is_empty && paid < total;
     let shortfall = (total - paid).max(0);
 
     let total_row = row()
@@ -534,9 +668,42 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
         )
         .child(
             text(format_rupiah_i64(total))
+                .key("kasir-total-value")
                 .font(body_style(20.0, 800.0))
                 .color(t.text_primary),
         );
+
+    let mut total_block = col()
+        .key("kasir-total-row")
+        .w_full()
+        .gap(2.0)
+        .child(total_row);
+
+    if !ks.cart.transfers.is_empty() {
+        let pass_through = ks.cart.pass_through();
+        let fee_total = ks.cart.transfers_total().saturating_sub(pass_through);
+        let note_text = if ks.cart.cart.is_empty() {
+            format!(
+                "Semua uang dari pelanggan (titipan {} + admin {})",
+                format_rupiah_i64(pass_through),
+                format_rupiah_i64(fee_total),
+            )
+        } else {
+            format!(
+                "Semua uang dari pelanggan (layanan {} + titipan {} + admin {})",
+                format_rupiah_i64(ks.cart.total()),
+                format_rupiah_i64(pass_through),
+                format_rupiah_i64(fee_total),
+            )
+        };
+        total_block = total_block.child(
+            text(note_text)
+                .key("kasir-total-transfer-note")
+                .font(body_style(11.0, 500.0))
+                .color(t.text_muted)
+                .wrap(),
+        );
+    }
 
     let labels: [&str; 3] = [
         PAYMENT_METHODS[0].1,
@@ -664,7 +831,7 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
         pay_block = pay_block.child(chips);
     }
 
-    let (chg_label, chg_value, chg_bg, chg_border, chg_fg) = if ks.cart.cart.is_empty() {
+    let (chg_label, chg_value, chg_bg, chg_border, chg_fg) = if is_empty {
         (
             "Kembalian",
             "Rp 0".to_string(),
@@ -707,7 +874,7 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
 
     let checkout_label = if ks.cart.submitting {
         "Menyimpan transaksi…".to_string()
-    } else if ks.cart.cart.is_empty() {
+    } else if is_empty {
         "Bayar".to_string()
     } else if is_insufficient {
         format!("Nominal kurang ({})", format_rupiah_i64(shortfall))
@@ -748,7 +915,7 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
         .pb(10.0)
         .fill(t.bg_subtle)
         .child(receipt_perforation(t).key("kasir-footer-perf"))
-        .child(total_row.key("kasir-total-row"))
+        .child(total_block)
         .child(pm_control)
         .child(pay_block)
         .child(change_row);
@@ -794,7 +961,7 @@ pub(super) fn view(
     })
     .build(t, k, overlays);
 
-    let lines_body = if ks.cart.cart.is_empty() {
+    let lines_body = if ks.cart.cart.is_empty() && ks.cart.transfers.is_empty() {
         col()
             .key("kasir-struk-empty")
             .w_full()
@@ -808,22 +975,33 @@ pub(super) fn view(
                     .color(t.text_secondary),
             )
             .child(
-                text("Klik layanan di etalase atau tekan / untuk mencari cepat.")
+                text("Klik layanan atau Transfer / BRILink di etalase untuk memulai.")
                     .font(body_style(12.0, 400.0))
                     .color(t.text_muted)
                     .wrap(),
             )
     } else {
         let fallback_edit = TextEdit::new("1");
+        let mut lines = Vec::with_capacity(ks.cart.cart.len() + ks.cart.transfers.len());
+        for entry in &ks.cart.cart {
+            let edit = ks.qty_edits.get(&entry.service.id).unwrap_or(&fallback_edit);
+            lines.push(receipt_line(entry, edit, ks.cart.submitting, t, k));
+        }
+        for (idx, transfer) in ks.cart.transfers.iter().enumerate() {
+            lines.push(transfer_receipt_line(
+                idx,
+                transfer,
+                ks.cart.submitting,
+                t,
+                k,
+            ));
+        }
         col()
             .key("kasir-struk-lines")
             .role("list")
             .label("Daftar item struk")
             .w_full()
-            .children(ks.cart.cart.iter().map(|entry| {
-                let edit = ks.qty_edits.get(&entry.service.id).unwrap_or(&fallback_edit);
-                receipt_line(entry, edit, ks.cart.submitting, t, k)
-            }))
+            .children(lines)
     };
 
     let mut lines_wrap = col().w_full().child(lines_body);
