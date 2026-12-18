@@ -5,6 +5,7 @@ use uuid::Uuid;
 const MIGRATIONS: &[(&str, &str)] = &[
     ("0001", include_str!("../migrations/0001_initial.sql")),
     ("0002", include_str!("../migrations/0002_settings.sql")),
+    ("0003", include_str!("../migrations/0003_transfer.sql")),
 ];
 
 pub fn latest_migration_version() -> &'static str {

@@ -2,6 +2,19 @@
     use crate::{db, reports, services, stock, transactions};
     use rusqlite::{Connection, params};
 
+    #[test]
+    fn migrasi_transfer_mempertahankan_transaksi_lama() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(include_str!("../migrations/0001_initial.sql")).unwrap();
+        c.execute_batch(include_str!("../migrations/0002_settings.sql")).unwrap();
+        c.execute_batch("INSERT INTO schema_migrations VALUES ('0001','now'),('0002','now'); INSERT INTO transactions(id,number,total,paid,\"change\",payment_method,status,created_at,updated_at) VALUES ('lama','TRX-1',100,100,0,'tunai','selesai','now','now');").unwrap();
+        db::initialize(&c).unwrap();
+        let values: (i64, i64) = c.query_row("SELECT total, pass_through FROM transactions WHERE id='lama'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(values, (100, 0));
+        assert_eq!(db::latest_migration_version(), "0003");
+        db::initialize(&c).unwrap();
+    }
+
     fn fixture() -> (Connection, String, String) {
         let c = Connection::open_in_memory().unwrap();
         db::initialize(&c).unwrap();
