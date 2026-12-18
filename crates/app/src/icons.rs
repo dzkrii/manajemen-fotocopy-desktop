@@ -163,3 +163,15 @@ pub static CHEVRON_DOWN: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
+
+pub static CHEVRON_RIGHT: Icon = Icon {
+    name: "fc-chevron-right",
+    view: 24.0,
+    body: r#"<path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+pub static APPS_GRID: Icon = Icon {
+    name: "fc-apps-grid",
+    view: 24.0,
+    body: r#"<rect x="3" y="3" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="9.75" y="3" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="16.5" y="3" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="3" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="16.5" y="9.75" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="3" y="16.5" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="9.75" y="16.5" width="4.5" height="4.5" rx="1" fill="currentColor"/><rect x="16.5" y="16.5" width="4.5" height="4.5" rx="1" fill="currentColor"/>"#,
+};
