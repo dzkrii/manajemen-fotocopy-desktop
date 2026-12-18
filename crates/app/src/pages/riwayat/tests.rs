@@ -4,13 +4,14 @@ use std::time::Duration;
 use fotocopy_core::db;
 use fotocopy_core::services::{ServiceInput, StockUsage};
 use fotocopy_core::stock::StockItemInput;
-use fotocopy_core::transactions::{CreateInput, InputItem, Transaction};
+use fotocopy_core::transactions::{CreateInput, InputItem, Transaction, TransferInput};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use rune_kit::DateValue;
 
 use super::{
     QuickRange, StatusFilter, SummaryMetrics, active_quick_range, apply_quick_range,
     load_transactions, on_status_filter_changed, range_summary_value, split_note_and_void_reason,
+    transfer_kind_label,
 };
 use crate::backend::{Backend, UiError};
 use crate::pages::NavPage;
@@ -392,6 +393,185 @@ fn headless_riwayat_detail_dan_batalkan_mengembalikan_stok() {
         SummaryMetrics::compute(&rt.state.riwayat.transactions).revenue,
         0
     );
+}
+
+#[test]
+fn ringkasan_dan_label_transfer_riwayat() {
+    let mut t_srv = dummy_trx("0001", 15_000, "selesai");
+    t_srv.pass_through = 0;
+
+    let mut t_mix = dummy_trx("0002", 215_000, "selesai");
+    t_mix.pass_through = 200_000;
+
+    let mut t_trf = dummy_trx("0003", 105_000, "selesai");
+    t_trf.pass_through = 100_000;
+
+    let mut t_void = dummy_trx("0004", 505_000, "batal");
+    t_void.pass_through = 500_000;
+
+    let summary = SummaryMetrics::compute(&[t_srv, t_mix, t_trf, t_void]);
+    assert_eq!(summary.total_count, 4);
+    assert_eq!(summary.completed_count, 3);
+    assert_eq!(summary.void_count, 1);
+    assert_eq!(summary.transfer_tx_count, 2);
+    assert_eq!(summary.revenue, 35_000);
+
+    assert_eq!(transfer_kind_label("transfer_bank"), "Transfer Bank");
+    assert_eq!(transfer_kind_label("tarik_tunai"), "Tarik Tunai");
+    assert_eq!(transfer_kind_label("topup_ewallet"), "Top Up E-Wallet");
+    assert_eq!(transfer_kind_label("bayar_tagihan"), "Bayar Tagihan");
+    assert_eq!(transfer_kind_label("lainnya"), "Lainnya");
+}
+
+#[test]
+fn headless_riwayat_daftar_dan_detail_transaksi_transfer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Riwayat).unwrap();
+    let (_stock_id, service_id) = seed_service_and_stock(&backend);
+
+    // 1. Transaksi campuran: layanan Rp 5.000 + 2 transfer (nominal Rp 250.000, admin Rp 7.500).
+    let trx_mix = backend
+        .transaction_create(CreateInput {
+            customer_name: Some("Budi Transfer".to_string()),
+            note: Some("Titip transfer".to_string()),
+            payment_method: "tunai".to_string(),
+            paid: 270_000,
+            items: vec![InputItem {
+                service_id: service_id.clone(),
+                qty: 10,
+            }],
+            transfers: vec![
+                TransferInput {
+                    kind: "transfer_bank".to_string(),
+                    amount: 200_000,
+                    fee: 5_000,
+                    note: Some("BCA an. Budi".to_string()),
+                },
+                TransferInput {
+                    kind: "topup_ewallet".to_string(),
+                    amount: 50_000,
+                    fee: 2_500,
+                    note: None,
+                },
+            ],
+        })
+        .unwrap();
+
+    // 2. Transaksi transfer saja yang dibatalkan (tidak masuk omzet).
+    let trx_void = backend
+        .transaction_create(CreateInput {
+            customer_name: Some("Citra Batal".to_string()),
+            note: None,
+            payment_method: "tunai".to_string(),
+            paid: 103_000,
+            items: vec![],
+            transfers: vec![TransferInput {
+                kind: "tarik_tunai".to_string(),
+                amount: 100_000,
+                fee: 3_000,
+                note: Some("Salah nominal".to_string()),
+            }],
+        })
+        .unwrap();
+
+    // 3. Transaksi layanan biasa (tanpa transfer): Rp 2.000.
+    let trx_plain = backend
+        .transaction_create(CreateInput {
+            customer_name: Some("Dina Biasa".to_string()),
+            note: None,
+            payment_method: "qris".to_string(),
+            paid: 2_000,
+            items: vec![InputItem {
+                service_id,
+                qty: 4,
+            }],
+            transfers: vec![],
+        })
+        .unwrap();
+
+    set_tx_local_date(dir.path(), &trx_mix.id, "2026-06-15");
+    set_tx_local_date(dir.path(), &trx_void.id, "2026-06-15");
+    set_tx_local_date(dir.path(), &trx_plain.id, "2026-06-15");
+    backend
+        .transaction_void(trx_void.id.clone(), Some("Pelanggan batal".to_string()))
+        .unwrap();
+
+    let mut rt = app.headless_runtime_with_on_ready((1160.0, 900.0), Env::default());
+    rt.frame(0.0);
+    wait_until(&mut rt, |s| s.riwayat.loaded_once && !s.riwayat.loading);
+
+    let d_june = DateValue::new(2026, 6, 15).unwrap();
+    rt.update(move |s, _| {
+        s.riwayat.date_from.set_value(Some(d_june));
+        s.riwayat.date_to.set_value(Some(d_june));
+        load_transactions(s);
+    });
+    wait_until(&mut rt, |s| {
+        !s.riwayat.loading && s.riwayat.transactions.len() == 3
+    });
+
+    // Omzet periode hanya layanan + admin transaksi selesai: (5.000 + 7.500) + 2.000 = Rp 14.500.
+    assert_eq!(
+        SummaryMetrics::compute(&rt.state.riwayat.transactions).revenue,
+        14_500
+    );
+    let tree_list = rt.accessibility_json().to_string();
+    assert!(tree_list.contains("Rp 14.500"));
+    assert!(rt.find(&format!("riwayat-transfer-badge-{}", trx_mix.id)).is_some());
+    assert!(rt.find(&format!("riwayat-transfer-badge-{}", trx_void.id)).is_some());
+    assert!(rt.find(&format!("riwayat-transfer-badge-{}", trx_plain.id)).is_none());
+    assert!(rt.find(&format!("riwayat-row-revenue-{}", trx_mix.id)).is_some());
+    assert!(rt.find(&format!("riwayat-row-revenue-{}", trx_plain.id)).is_none());
+    assert!(tree_list.contains("Rp 262.500"));
+    assert!(tree_list.contains("Pendapatan: Rp 12.500"));
+
+    // Buka detail transaksi transfer campuran -> cek entri transfer & ringkasan rincian.
+    click_row(&mut rt, &trx_mix.id);
+    wait_until(&mut rt, |s| {
+        s.riwayat.detail_open
+            && !s.riwayat.detail_loading
+            && s.riwayat.selected_detail.is_some()
+    });
+    assert!(rt.find("riwayat-detail-transfers").is_some());
+    assert!(rt.find("riwayat-detail-items").is_some());
+    assert!(rt.find("riwayat-detail-store-revenue").is_some());
+    let detail_tree = rt.accessibility_json().to_string();
+    for expected in [
+        "Transfer Bank",
+        "Top Up E-Wallet",
+        "BCA an. Budi",
+        "Subtotal layanan",
+        "Nominal transfer (diteruskan)",
+        "Biaya admin",
+        "Total dibayar pelanggan",
+        "Pendapatan toko",
+        "Rp 250.000",
+        "Rp 7.500",
+        "Rp 262.500",
+        "Rp 12.500",
+    ] {
+        assert!(
+            detail_tree.contains(expected),
+            "modal detail harus memuat teks '{expected}'"
+        );
+    }
+
+    // Tutup lalu buka transaksi transfer batal -> status batal dan transfer sama-sama tampil.
+    click_key(&mut rt, "riwayat-detail-close-btn");
+    click_row(&mut rt, &trx_void.id);
+    wait_until(&mut rt, |s| {
+        s.riwayat.detail_open
+            && !s.riwayat.detail_loading
+            && s.riwayat
+                .selected_detail
+                .as_ref()
+                .is_some_and(|d| d.id == trx_void.id)
+    });
+    assert!(rt.find("riwayat-detail-void-reason").is_some());
+    assert!(rt.find("riwayat-detail-transfers").is_some());
+    let void_tree = rt.accessibility_json().to_string();
+    assert!(void_tree.contains("Tarik Tunai"));
+    assert!(void_tree.contains("Pelanggan batal"));
 }
 
 #[test]

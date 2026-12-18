@@ -720,7 +720,7 @@ mod tests {
     use chrono::NaiveDate;
     use fotocopy_core::reports::{DayTotal, Payment, RangeReport, ServiceTotal};
     use fotocopy_core::services::{Service, ServiceInput};
-    use fotocopy_core::transactions::Transaction;
+    use fotocopy_core::transactions::{CreateInput, InputItem, Transaction, TransferInput};
     use rune::{App, Env, Runtime};
 
     use super::*;
@@ -1579,5 +1579,190 @@ mod tests {
 
         click_key(&mut rt, "laporan-hide-empty-days");
         assert!(rt.state.laporan.hide_empty_days);
+    }
+
+    fn set_tx_stamp_host_local(db_path: &std::path::Path, tx_id: &str, wib_rfc3339: &str) {
+        let stamp = host_local_stamp(wib_rfc3339);
+        let conn = rusqlite::Connection::open(db_path).unwrap();
+        conn.execute(
+            "UPDATE transactions SET created_at=?1, updated_at=?1 WHERE id=?2",
+            rusqlite::params![stamp, tx_id],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn headless_laporan_transfer_pendapatan_dan_kartu_muncul_hilang() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, backend) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+        let db_path = dir.path().join("fotocopy.db");
+        let (s1, s2, _s3) = seed_sample_services(&backend);
+
+        // Periode aktif 7 hari (2026-12-11..=2026-12-17):
+        // - 2026-12-17: layanan Print Warna 5x2000 (10.000) + 2 transfer (nominal 450.000, admin 9.500)
+        //   -> total dibayar 469.500, pendapatan toko = 19.500
+        let trx_today = backend
+            .transaction_create(CreateInput {
+                customer_name: Some("Eko".to_string()),
+                note: None,
+                payment_method: "tunai".to_string(),
+                paid: 470_000,
+                items: vec![InputItem {
+                    service_id: s2.id.clone(),
+                    qty: 5,
+                }],
+                transfers: vec![
+                    TransferInput {
+                        kind: "transfer_bank".to_string(),
+                        amount: 300_000,
+                        fee: 6_000,
+                        note: Some("BRI".to_string()),
+                    },
+                    TransferInput {
+                        kind: "bayar_tagihan".to_string(),
+                        amount: 150_000,
+                        fee: 3_500,
+                        note: Some("PLN".to_string()),
+                    },
+                ],
+            })
+            .unwrap();
+        set_tx_stamp_host_local(&db_path, &trx_today.id, "2026-12-17T06:00:00Z");
+
+        // - 2026-12-17: transaksi transfer batal -> tidak dihitung di omzet maupun kartu transfer.
+        let trx_void = backend
+            .transaction_create(CreateInput {
+                customer_name: Some("Batal".to_string()),
+                note: None,
+                payment_method: "tunai".to_string(),
+                paid: 104_000,
+                items: vec![],
+                transfers: vec![TransferInput {
+                    kind: "tarik_tunai".to_string(),
+                    amount: 100_000,
+                    fee: 4_000,
+                    note: None,
+                }],
+            })
+            .unwrap();
+        set_tx_stamp_host_local(&db_path, &trx_void.id, "2026-12-17T07:00:00Z");
+        backend
+            .transaction_void(trx_void.id, Some("Batal transfer".to_string()))
+            .unwrap();
+
+        // - 2026-12-12: transaksi layanan biasa tanpa transfer (20 x 500 = 10.000).
+        let trx_plain = backend
+            .transaction_create(CreateInput {
+                customer_name: Some("Fajar".to_string()),
+                note: None,
+                payment_method: "qris".to_string(),
+                paid: 10_000,
+                items: vec![InputItem {
+                    service_id: s1.id,
+                    qty: 20,
+                }],
+                transfers: vec![],
+            })
+            .unwrap();
+        set_tx_stamp_host_local(&db_path, &trx_plain.id, "2026-12-12T05:00:00Z");
+
+        // - Periode sebelumnya (2026-12-08): transfer saja (nominal 100.000, admin 2.000 -> omzet 2.000).
+        let trx_prev = backend
+            .transaction_create(CreateInput {
+                customer_name: Some("Gina".to_string()),
+                note: None,
+                payment_method: "tunai".to_string(),
+                paid: 102_000,
+                items: vec![],
+                transfers: vec![TransferInput {
+                    kind: "topup_ewallet".to_string(),
+                    amount: 100_000,
+                    fee: 2_000,
+                    note: None,
+                }],
+            })
+            .unwrap();
+        set_tx_stamp_host_local(&db_path, &trx_prev.id, "2026-12-08T05:00:00Z");
+
+        let mut rt = app.headless_runtime((1280.0, 1800.0), Env::default());
+        rt.frame(0.0);
+        rt.update(|s, _| {
+            s.laporan
+                .set_reference_date(NaiveDate::from_ymd_opt(2026, 12, 17).unwrap());
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "nav-laporan");
+
+        wait_until(&mut rt, |s| {
+            !s.laporan.range_loading && s.laporan.range_report.is_some()
+        });
+
+        // Total omzet hanya layanan + admin (10.000 + 10.000 + 9.500 = Rp 29.500), nominal tidak masuk!
+        assert_eq!(find_el_text(&rt, "laporan-kpi-revenue-value"), "Rp 29.500");
+        assert_eq!(find_el_text(&rt, "laporan-kpi-tx-value"), "2");
+        assert_eq!(find_el_text(&rt, "laporan-kpi-basket-value"), "Rp 14.750");
+
+        let range_rep = rt.state.laporan.range_report.as_ref().unwrap();
+        assert_eq!(range_rep.revenue, 29_500);
+        assert_eq!(
+            range_rep
+                .by_day
+                .iter()
+                .find(|d| d.date == "2026-12-17")
+                .unwrap()
+                .total,
+            19_500
+        );
+
+        // Kartu Layanan Transfer muncul dan akurat.
+        assert!(rt.find("laporan-transfer-card").is_some());
+        assert_eq!(find_el_text(&rt, "laporan-transfer-count-value"), "2");
+        assert_eq!(find_el_text(&rt, "laporan-transfer-fee-value"), "Rp 9.500");
+        assert_eq!(
+            find_el_text(&rt, "laporan-transfer-volume-value"),
+            "Rp 450.000"
+        );
+        assert!(
+            find_el_text(&rt, "laporan-transfer-volume-note")
+                .contains("tidak dihitung sebagai pendapatan")
+        );
+        let a11y = rt.accessibility_json().to_string();
+        assert!(a11y.contains("Admin Transfer Bank"));
+        assert!(a11y.contains("Admin Bayar Tagihan"));
+
+        // Pindah ke "Bulan lalu" (November 2026, tidak ada transfer) -> kartu transfer tersembunyi.
+        click_key(&mut rt, "laporan-preset-last-month");
+        wait_until(&mut rt, |s| {
+            !s.laporan.range_loading
+                && s.laporan
+                    .range_report
+                    .as_ref()
+                    .is_some_and(|r| r.date_from == "2026-11-01")
+        });
+        assert!(rt.find("laporan-transfer-card").is_none());
+
+        // Tab Harian (2026-12-17) -> omzet Rp 19.500 dan kartu transfer muncul.
+        click_key(&mut rt, "laporan-tab-daily");
+        wait_until(&mut rt, |s| {
+            !s.laporan.daily_loading && s.laporan.daily_report.is_some()
+        });
+        assert_eq!(find_el_text(&rt, "laporan-kpi-revenue-value"), "Rp 19.500");
+        assert!(rt.find("laporan-transfer-card").is_some());
+        assert_eq!(find_el_text(&rt, "laporan-transfer-fee-value"), "Rp 9.500");
+        assert_eq!(
+            find_el_text(&rt, "laporan-transfer-volume-value"),
+            "Rp 450.000"
+        );
+
+        // Tab Harian "Kemarin" (2026-12-16, tidak ada transfer) -> kartu transfer tersembunyi.
+        click_key(&mut rt, "laporan-daily-yesterday");
+        wait_until(&mut rt, |s| {
+            !s.laporan.daily_loading
+                && s.laporan
+                    .daily_report
+                    .as_ref()
+                    .is_some_and(|r| r.date == "2026-12-16")
+        });
+        assert!(rt.find("laporan-transfer-card").is_none());
     }
 }

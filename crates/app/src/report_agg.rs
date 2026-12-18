@@ -671,4 +671,67 @@ mod tests {
             vec![label("Print", 20.), label("Lainnya", 110.)]
         );
     }
+
+    #[test]
+    fn transaction_revenue_dan_completed_revenue_kecualikan_pass_through_dan_batal() {
+        let mut t_srv = tx("srv", "2026-12-17T03:00:00Z", "selesai");
+        t_srv.total = 15_000;
+
+        let mut t_mix = tx("mix", "2026-12-17T04:00:00Z", "selesai");
+        t_mix.total = 215_000;
+        t_mix.pass_through = 200_000;
+
+        let mut t_trf = tx("trf", "2026-12-17T05:00:00Z", "selesai");
+        t_trf.total = 105_000;
+        t_trf.pass_through = 100_000;
+
+        let mut t_void = tx("void", "2026-12-17T06:00:00Z", "batal");
+        t_void.total = 505_000;
+        t_void.pass_through = 500_000;
+
+        assert_eq!(transaction_revenue(&t_srv), 15_000);
+        assert_eq!(transaction_revenue(&t_mix), 15_000);
+        assert_eq!(transaction_revenue(&t_trf), 5_000);
+        assert_eq!(
+            completed_revenue(&[t_srv, t_mix, t_trf, t_void]),
+            35_000
+        );
+    }
+
+    #[test]
+    fn by_category_mengelompokkan_baris_admin_transfer_ke_transfer() {
+        let rows = by_category(
+            &[
+                item("s1", 10, 5_000),
+                ServiceTotal {
+                    service_id: "transfer:transfer_bank".into(),
+                    name: "Admin Transfer Bank".into(),
+                    qty: 2,
+                    total: 10_000,
+                },
+                ServiceTotal {
+                    service_id: "transfer:tarik_tunai".into(),
+                    name: "Admin Tarik Tunai".into(),
+                    qty: 1,
+                    total: 5_000,
+                },
+            ],
+            &services(),
+        );
+        assert_eq!(
+            rows,
+            vec![
+                CategoryTotal {
+                    category: "transfer".into(),
+                    qty: 3,
+                    total: 15_000,
+                },
+                CategoryTotal {
+                    category: "fotocopy".into(),
+                    qty: 10,
+                    total: 5_000,
+                },
+            ]
+        );
+    }
 }
