@@ -560,7 +560,8 @@ mod tests {
             setup(&mut state);
             let path = out_dir.join(filename);
             let mut spec = crate::app_spec();
-            let custom_scenes: &[(&str, fn(&mut AppState))] = &[
+            type SceneEntry = (&'static str, fn(&mut AppState));
+            let custom_scenes: &[SceneEntry] = &[
                 ("gelap-hover-fokus", |s| {
                     s.screen = Screen::Home;
                     s.theme_pref = ThemePreference::Theme(ThemeId::Gelap);
