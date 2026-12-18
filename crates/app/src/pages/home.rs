@@ -203,6 +203,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
     let pad_x = if win_w < 720.0 { 16.0 } else { 32.0 };
     let grid_max_w = (cols as f32) * TILE_WIDTH + ((cols.saturating_sub(1)) as f32) * TILE_GAP + 4.0;
 
+    let is_dark = t.kind == ThemeKind::Dark;
+    let glow_rx = (win_w * 0.44).clamp(320.0, 680.0);
+    let glow_ry = (win_h * 0.42).clamp(240.0, 440.0);
+    let (glow_inner, glow_mid) = if is_dark {
+        (
+            Color::srgb(0x2563eb).alpha(0.12),
+            Color::srgb(0x0d9488).alpha(0.045),
+        )
+    } else {
+        (
+            t.accent_solid.alpha(0.065),
+            t.modules.kasir.tile_top.alpha(0.03),
+        )
+    };
+
     let brand_header = col()
         .key("home-header")
         .w_full()
@@ -210,14 +225,39 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
         .items_center()
         .gap(10.0)
         .child(
-            el().size(44.0, 44.0)
-                .radius(12.0)
+            el().size(48.0, 48.0)
+                .radius(14.0)
+                .continuous_corners()
                 .center()
-                .fill(t.accent_solid)
+                .fill(Color::srgb(0x1d4ed8))
+                .linear_gradient(
+                    3.0 * FRAC_PI_4,
+                    [
+                        (0.0, Color::srgb(0x3b82f6)),
+                        (1.0, Color::srgb(0x1d4ed8)),
+                    ],
+                )
+                .border(1.0, Color::WHITE.alpha(if is_dark { 0.16 } else { 0.24 }))
+                .box_shadow(Shadow {
+                    x: 0.0,
+                    y: 1.5,
+                    blur: 0.0,
+                    spread: 0.0,
+                    color: Color::WHITE.alpha(0.24),
+                    inset: true,
+                })
+                .box_shadow(Shadow {
+                    x: 0.0,
+                    y: 4.0,
+                    blur: 12.0,
+                    spread: -1.0,
+                    color: Color::srgb(0x1d4ed8).alpha(if is_dark { 0.42 } else { 0.26 }),
+                    inset: false,
+                })
                 .child(
                     text("FC")
-                        .font(TextStyle::new(16.0, 800.0))
-                        .color(t.accent_contrast),
+                        .font(TextStyle::new(17.0, 800.0))
+                        .color(Color::WHITE),
                 ),
         )
         .child(
@@ -260,8 +300,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
         .px(16.0)
         .py(10.0)
         .radius(10.0)
-        .fill(t.bg_surface)
-        .border(1.0, t.border)
+        .fill(if is_dark { t.bg_subtle } else { t.bg_surface })
+        .border(1.0, if is_dark { t.border_strong } else { t.border })
         .child(shortcut_hint_group([
             kbd_chip("/", t),
             shortcut_text("atau", t),
@@ -284,6 +324,15 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .fill(t.bg_app)
+        .radial_gradient(
+            [0.5, 0.49],
+            [glow_rx, glow_ry],
+            [
+                (0.0, glow_inner),
+                (0.55, glow_mid),
+                (1.0, Color::TRANSPARENT),
+            ],
+        )
         .child(
             col()
                 .w_full()
@@ -349,11 +398,12 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
                 .color(t.text_primary),
         );
 
+    let active_mp = module_palette(s.active_page, t);
     let breadcrumb = row()
         .key("topbar-breadcrumb")
         .gap(6.0)
         .items_center()
-        .child(icon(s.active_page.icon(), 16.0).color(t.accent))
+        .child(icon(s.active_page.icon(), 16.0).color(active_mp.accent))
         .child(
             text(s.active_page.label())
                 .font(TextStyle::new(14.0, 700.0))
@@ -368,8 +418,11 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
         .items_center()
         .children(NavPage::ALL.into_iter().map(|page| {
             let active = s.active_page == page;
+            let mp = module_palette(page, t);
             let key = format!("nav-{}", page.slug());
-            let fg = if active { t.accent } else { t.text_secondary };
+            let fg = if active { mp.accent } else { t.text_secondary };
+            let fill = if active { mp.accent_soft } else { t.bg_surface };
+            let hover_fill = if active { mp.accent_soft } else { t.bg_hover };
             let mut btn = row()
                 .key(key)
                 .role("button")
@@ -383,8 +436,8 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
                 .gap(6.0)
                 .items_center()
                 .radius(8.0)
-                .fill(if active { t.bg_active } else { t.bg_surface })
-                .hover_fill(if active { t.bg_active } else { t.bg_hover })
+                .fill(fill)
+                .hover_fill(hover_fill)
                 .press_fill(t.bg_active)
                 .on_press(move |s: &mut AppState, tx: &mut Tx| {
                     navigate_to(s, page, tx);
@@ -392,7 +445,7 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
                 .child(icon(page.icon(), 15.0).color(fg));
 
             if active {
-                btn = btn.border(1.0, t.accent_border);
+                btn = btn.border(1.0, mp.accent_border);
             }
             if show_switcher_labels {
                 btn = btn.child(
