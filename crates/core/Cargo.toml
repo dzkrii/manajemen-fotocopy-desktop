@@ -18,6 +18,13 @@ base64 = "0.22"
 rand = "0.8"
 url = "2"
 flate2 = "1"
+semver = "1"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+self-replace = "1"
+
+[[bin]]
+name = "release-tool"
+path = "src/bin/release_tool.rs"
 
 [dev-dependencies]
 tempfile = "3"

@@ -9,7 +9,7 @@ use rune::{
 
 use crate::pages::{NavPage, navigate_home, navigate_to};
 use crate::theme::{ModuleTilePalette, ThemeKind, ThemeTokens};
-use crate::{AppState, icons, kbd_chip};
+use crate::{AppState, icons, kbd_chip, update_ui};
 
 const ICON_BOX_SIZE: f32 = 68.0;
 const ICON_BOX_RADIUS: f32 = 18.0;
@@ -319,6 +319,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
             shortcut_text("buka menu", t),
         ]));
 
+    let mut home_inner = col()
+        .w_full()
+        .min_h(win_h)
+        .px(pad_x)
+        .py(28.0)
+        .center()
+        .gap(28.0)
+        .child(brand_header);
+
+    if let Some(banner) = update_ui::home_update_banner(s, t) {
+        home_inner = home_inner.child(banner);
+    }
+
+    home_inner = home_inner.child(grid).child(shortcuts);
+
     col()
         .key("home-screen")
         .w_full()
@@ -336,18 +351,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
                 (1.0, Color::TRANSPARENT),
             ],
         )
-        .child(
-            col()
-                .w_full()
-                .min_h(win_h)
-                .px(pad_x)
-                .py(28.0)
-                .center()
-                .gap(28.0)
-                .child(brand_header)
-                .child(grid)
-                .child(shortcuts),
-        )
+        .child(home_inner)
 }
 
 /// Menangani tombol panah saat berada di beranda dan belum ada ubin yang terfokus.
@@ -460,7 +464,7 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
             btn
         }));
 
-    row()
+    let mut bar = row()
         .key("app-topbar")
         .w_full()
         .h(48.0)
@@ -472,8 +476,13 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
         .child(home_btn)
         .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(t.text_muted))
         .child(breadcrumb)
-        .child(spacer())
-        .child(switcher)
+        .child(spacer());
+
+    if let Some(pill) = update_ui::topbar_update_pill(s, t) {
+        bar = bar.child(pill);
+    }
+
+    bar.child(switcher)
 }
 
 #[cfg(test)]

@@ -140,6 +140,7 @@ fn has_open_modal_or_popup(s: &AppState) -> bool {
         || s.laporan.to_field.is_picker_open()
         || s.laporan.daily_field.is_picker_open()
         || s.pengaturan.confirm_import_open
+        || s.update.dialog_open
 }
 
 fn number_shortcut_page(key: &Key) -> Option<NavPage> {

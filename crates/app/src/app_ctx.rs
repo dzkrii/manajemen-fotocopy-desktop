@@ -136,6 +136,7 @@ pub fn run_startup(s: &mut AppState) {
                 }
             },
         );
+        crate::update_ui::check_updates(s, true);
     }
 
     let _ = run_job(

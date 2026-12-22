@@ -1352,6 +1352,7 @@ pub fn view(
         .child(store_info_card(s, t, k))
         .child(backup_section_card(s, t, k))
         .child(google_drive_card(s, t, k))
+        .child(crate::update_ui::pengaturan_update_card(s, t, k))
 }
 
 #[cfg(test)]

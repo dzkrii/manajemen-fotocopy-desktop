@@ -1,10 +1,43 @@
 use crate::host::DesktopHost;
-use fotocopy_core::{Host, backup, db, google, reports, services, settings, stock, transactions};
+use fotocopy_core::{
+    Host, backup, db, google, reports, services, settings, stock, transactions, updater,
+};
 use rusqlite::Connection;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+
+/// Versi aplikasi saat ini (dibaca saat compile dari `crates/app/Cargo.toml`).
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn updater_error(detail: String) -> UiError {
+    let lower = detail.to_lowercase();
+    if [
+        "timeout",
+        "timed out",
+        "error sending request",
+        "dns",
+        "connection",
+        "tls",
+    ]
+    .iter()
+    .any(|pattern| lower.contains(pattern))
+    {
+        UiError {
+            message: "Tidak dapat terhubung ke server pembaruan. Periksa koneksi internet Anda."
+                .to_string(),
+            retryable: true,
+            detail: Some(detail),
+        }
+    } else {
+        UiError {
+            message: detail.clone(),
+            retryable: false,
+            detail: Some(detail),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct UiError {
@@ -218,6 +251,38 @@ impl Backend {
     }
     pub fn cloud_backup_restore(&self, id: &str) -> Result<backup::BackupInfo> {
         google::cloud_backup_restore(&self.dir, &self.db, id).map_err(Into::into)
+    }
+    /// Memeriksa ketersediaan pembaruan dari manifest GitHub Releases. Blocking; panggil di thread latar.
+    pub fn update_check(
+        &self,
+        config: &updater::UpdateConfig,
+    ) -> Result<updater::UpdateCheckResult> {
+        updater::check_for_updates(APP_VERSION, config).map_err(updater_error)
+    }
+    /// Mengunduh, memverifikasi SHA-256 + Ed25519, membuat cadangan DB pengaman, lalu mengganti biner aplikasi.
+    /// Blocking; panggil di thread latar.
+    pub fn update_download_and_install(
+        &self,
+        update: &updater::AvailableUpdate,
+        config: &updater::UpdateConfig,
+        on_progress: impl FnMut(updater::DownloadProgress),
+    ) -> Result<()> {
+        let staging = self.dir.join("updates");
+        let verified = updater::download_and_verify(update, &staging, config, on_progress)
+            .map_err(updater_error)?;
+        // Pastikan database lokal memiliki cadangan pengaman sebelum mengganti biner aplikasi.
+        if let Err(err) = backup::create_auto(&self.dir, &self.db) {
+            let _ = std::fs::remove_file(&verified);
+            return Err(UiError::from(format!(
+                "Gagal membuat cadangan pengaman sebelum pembaruan: {err}"
+            )));
+        }
+        updater::apply_verified_update(&verified).map_err(updater_error)?;
+        Ok(())
+    }
+    /// Menjalankan ulang executable aplikasi yang telah diperbarui.
+    pub fn update_relaunch(&self) -> Result<()> {
+        updater::relaunch_current_exe().map_err(updater_error)
     }
 }
 

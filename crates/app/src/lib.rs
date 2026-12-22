@@ -12,6 +12,7 @@ pub mod host;
 pub mod icons;
 pub mod pages;
 pub mod theme;
+pub mod update_ui;
 pub mod widgets;
 
 use std::path::Path;
@@ -30,6 +31,7 @@ use crate::pages::riwayat::RiwayatState;
 use crate::pages::stok::StokState;
 use crate::pages::{NavPage, handle_key, on_enter_page, render_active_page};
 use crate::theme::{ThemeId, ThemePreference, ThemeTokens, theme_tokens};
+use crate::update_ui::UpdateState;
 use crate::widgets::{
     ConfirmDialog, EmptyState, ErrorBanner, ErrorBannerVariant, Pager, ToastKind, ToastQueue,
 };
@@ -68,6 +70,7 @@ pub struct AppState {
     pub stok: StokState,
     pub laporan: LaporanState,
     pub pengaturan: PengaturanState,
+    pub update: UpdateState,
     widget_preview: Option<WidgetPreview>,
 }
 
@@ -92,6 +95,7 @@ impl Default for AppState {
             stok: StokState::default(),
             laporan: LaporanState::default(),
             pengaturan: PengaturanState::default(),
+            update: UpdateState::default(),
             widget_preview: None,
         }
     }
@@ -256,6 +260,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(content)
         }
     };
+
+    update_ui::render_update_modal(s, &tokens, &kit, &mut overlays);
 
     widgets::toast::view(
         &s.toasts,
