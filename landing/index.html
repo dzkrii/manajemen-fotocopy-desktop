@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manajemen Fotocopy: aplikasi kasir untuk toko fotocopy</title>
+  <meta name="description" content="Aplikasi desktop untuk kasir, riwayat transaksi, stok, dan laporan omzet toko fotocopy. Unduh untuk Windows atau Linux 64-bit.">
+  <meta name="theme-color" content="#f4f5f7">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" class="sprite" aria-hidden="true">
+  <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.2 10.6 4v7.4H3zM11.8 3.8 21 2.5v8.9h-9.2zM3 12.6h7.6V20L3 18.8zM11.8 12.6H21v8.9l-9.2-1.3z"/></symbol>
+  <symbol id="i-linux" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17"/></symbol>
+  <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></symbol>
+  <symbol id="i-panah" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-kasir" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/></symbol>
+  <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4 4-4-4 4-4"/></symbol>
+  <symbol id="i-riwayat" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8"/></symbol>
+  <symbol id="i-stok" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-laporan" viewBox="0 0 24 24"><path d="M4 4v16h16M8.5 16v-4M13 16V7M17.5 16v-6"/></symbol>
+  <symbol id="i-fotocopy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7z"/></symbol>
+  <symbol id="i-jilid" viewBox="0 0 24 24"><path d="M8 3h11v18H8zM5 6h5M5 10h5M5 14h5M5 18h5"/></symbol>
+  <symbol id="i-laminating" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="6.5" y="8.5" width="11" height="7" rx="1"/></symbol>
+  <symbol id="i-atk" viewBox="0 0 24 24"><path d="m4 20 1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14 6.5l3 3"/></symbol>
+  <symbol id="i-jeda" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
+  <symbol id="i-putar" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-unduh" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-jendela" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18"/></symbol>
+</svg>
+  <a class="lompat" href="#isi">Lompat ke isi</a>
+
+  <header class="atas">
+    <div class="atas-isi">
+      <div class="atas-kiri">
+        <a class="merek" href="#isi"><img src="favicon.svg" width="22" height="22" alt="">Manajemen Fotocopy</a>
+        <nav class="hanya-lebar" aria-label="Utama">
+          <a href="#fitur">Fitur</a>
+          <a href="#pasang">Cara memasang</a>
+          <a href="#tanya">Tanya jawab</a>
+          <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Catatan rilis</a>
+        </nav>
+      </div>
+      <div class="atas-kanan hanya-lebar">
+        <a class="btn-polos" href="https://github.com/dzkrii/manajemen-fotocopy-desktop"><svg class="ik " aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+        <details class="unduh kanan">
+            <summary class="btn btn-utama btn-kecil"><svg class="ik os-ikon" aria-hidden="true"><use href="#i-windows"/></svg><span>Unduh</span></summary>
+            <div class="menu">
+              <p class="menu-judul">Pilih sistem komputer</p>
+              <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-windows-x86_64.exe" data-os="windows"><span class="baris"><b>Windows</b><i class="cocok">Komputer ini</i><small>.exe</small></span><span class="ket">64-bit. Langsung dibuka tanpa proses instalasi.</span></a>
+              <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-linux-x86_64" data-os="linux"><span class="baris"><b>Linux</b><i class="cocok">Komputer ini</i><small>x86_64</small></span><span class="ket">64-bit. Beri izin eksekusi sebelum dibuka.</span></a>
+              <p class="menu-kaki"><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/SHA256SUMS.txt">Checksum SHA-256</a><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Semua rilis</a></p>
+            </div>
+          </details>
+      </div>
+      <details class="menu-hp hanya-sempit">
+        <summary aria-label="Menu"><svg class="ik " aria-hidden="true"><use href="#i-menu"/></svg></summary>
+        <nav class="menu" aria-label="Menu">
+          <a href="#fitur">Fitur</a>
+          <a href="#pasang">Cara memasang</a>
+          <a href="#tanya">Tanya jawab</a>
+          <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Catatan rilis</a>
+          <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop">GitHub</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+
+  <main id="isi">
+    <section class="hero">
+      <div class="bungkus">
+        <div class="hero-teks">
+          <h1 class="masuk">Kasir untuk toko fotocopy</h1>
+          <p class="lead masuk" style="--n:1">Catat fotocopy, print, jilid, dan transfer dalam satu struk. <br class="hanya-lebar">Stok dan omzet ikut tercatat dari transaksi yang sama.</p>
+          <div class="aksi masuk" style="--n:2">
+          <details class="unduh ">
+            <summary class="btn btn-utama"><svg class="ik os-ikon hanya-lebar" aria-hidden="true"><use href="#i-windows"/></svg><span class="hanya-lebar">Unduh untuk <span data-os-nama>Windows</span></span><span class="hanya-sempit">Unduh untuk komputer</span><svg class="ik panah" aria-hidden="true"><use href="#i-panah"/></svg></summary>
+            <div class="menu">
+              <p class="menu-judul">Pilih sistem komputer</p>
+              <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-windows-x86_64.exe" data-os="windows"><span class="baris"><b>Windows</b><i class="cocok">Komputer ini</i><small>.exe</small></span><span class="ket">64-bit. Langsung dibuka tanpa proses instalasi.</span></a>
+              <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-linux-x86_64" data-os="linux"><span class="baris"><b>Linux</b><i class="cocok">Komputer ini</i><small>x86_64</small></span><span class="ket">64-bit. Beri izin eksekusi sebelum dibuka.</span></a>
+              <p class="menu-kaki"><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/SHA256SUMS.txt">Checksum SHA-256</a><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Semua rilis</a></p>
+            </div>
+          </details>
+          <a class="btn btn-kedua" href="https://github.com/dzkrii/manajemen-fotocopy-desktop"><svg class="ik " aria-hidden="true"><use href="#i-github"/></svg>Lihat di GitHub</a>
+          </div>
+          <p class="juga masuk" style="--n:3"><span class="hanya-lebar">Juga untuk <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-linux-x86_64" data-os-lain>Linux</a> · Keduanya 64-bit</span><span class="hanya-sempit">Untuk <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-windows-x86_64.exe">Windows</a> dan <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-linux-x86_64">Linux</a> 64-bit</span></p>
+        </div>
+      </div>
+      <div class="bungkus">
+        <picture class="hero-gambar masuk-gambar" style="--n:3">
+          <source media="(max-width: 767px)" srcset="img/hero-hp.webp" width="684" height="600">
+          <img src="img/hero.webp" width="2496" height="1562" fetchpriority="high" alt="Layar Kasir dengan data contoh: daftar layanan di kiri, struk berjalan dengan total Rp 26.000 dan kembalian Rp 24.000 di kanan">
+        </picture>
+      </div>
+    </section>
+
+    <section class="bungkus" aria-labelledby="judul-layanan">
+      <div class="layanan">
+        <h2 id="judul-layanan">Untuk layanan yang Anda jual</h2>
+        <ul data-muncul>
+          <li style="--n:0"><svg class="ik " aria-hidden="true"><use href="#i-fotocopy"/></svg>Fotocopy</li>
+          <li style="--n:1"><svg class="ik " aria-hidden="true"><use href="#i-print"/></svg>Print</li>
+          <li style="--n:2"><svg class="ik " aria-hidden="true"><use href="#i-jilid"/></svg>Jilid</li>
+          <li style="--n:3"><svg class="ik " aria-hidden="true"><use href="#i-laminating"/></svg>Laminating</li>
+          <li style="--n:4"><svg class="ik " aria-hidden="true"><use href="#i-atk"/></svg>ATK</li>
+          <li style="--n:5"><svg class="ik " aria-hidden="true"><use href="#i-transfer"/></svg>Transfer</li>
+          <li class="sisa" style="--n:6">+ layanan lainnya</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="bagian" id="tur" aria-labelledby="judul-tur">
+      <div class="bungkus">
+        <header class="kepala">
+          <h2 id="judul-tur"><span class="redup">Lihat cara kerjanya</span> di meja kasir</h2>
+          <p>Tangkapan layar asli dengan data contoh, berganti sendiri. Pilih tab untuk melihat bagian lain.</p>
+        </header>
+        <div class="tur" data-tur>
+          <div class="tur-bar">
+            <div class="tabs" role="tablist" aria-label="Bagian aplikasi">
+              <span class="penanda" aria-hidden="true"><span class="kemajuan"></span></span>
+              <button class="tab" role="tab" id="tab-kasir" aria-controls="panel-kasir" aria-selected="true"><svg class="ik " aria-hidden="true"><use href="#i-kasir"/></svg>Kasir</button>
+              <button class="tab" role="tab" id="tab-transfer" aria-controls="panel-transfer" aria-selected="false" tabindex="-1"><svg class="ik " aria-hidden="true"><use href="#i-transfer"/></svg>Transfer</button>
+              <button class="tab" role="tab" id="tab-riwayat" aria-controls="panel-riwayat" aria-selected="false" tabindex="-1"><svg class="ik " aria-hidden="true"><use href="#i-riwayat"/></svg>Riwayat</button>
+              <button class="tab" role="tab" id="tab-stok" aria-controls="panel-stok" aria-selected="false" tabindex="-1"><svg class="ik " aria-hidden="true"><use href="#i-stok"/></svg>Stok</button>
+              <button class="tab" role="tab" id="tab-laporan" aria-controls="panel-laporan" aria-selected="false" tabindex="-1"><svg class="ik " aria-hidden="true"><use href="#i-laporan"/></svg>Laporan</button>
+            </div>
+            <button type="button" class="jeda hanya-lebar" data-jeda><svg class="ik i-jeda" aria-hidden="true"><use href="#i-jeda"/></svg><svg class="ik i-putar" aria-hidden="true"><use href="#i-putar"/></svg><span>Jeda</span></button>
+          </div>
+            <div class="panel" role="tabpanel" id="panel-kasir" aria-labelledby="tab-kasir">
+              <div class="panel-teks">
+                <div>
+                  <h3>Satu struk untuk semua layanan</h3>
+                  <p>Pilih layanan, isi jumlahnya, lalu terima pembayaran tunai, transfer, atau QRIS. Aplikasi menghitung harga grosir dan kembalian.</p>
+                </div>
+                <ol>
+                  <li><button type="button" class="langkah" aria-current="step"><span class="no">01</span><span>Cari layanan</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">02</span><span>Isi struk</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">03</span><span>Terima pembayaran</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">04</span><span>Transaksi tersimpan</span></button></li>
+                </ol>
+                <p class="panel-kaki"><kbd>/</kbd> cari layanan <span class="titik">·</span> <kbd>Ctrl</kbd> <kbd>Enter</kbd> bayar</p>
+              </div>
+              <div class="panggung">
+                <div class="jendela">
+                  <picture class="tampil"><source media="(max-width: 767px)" srcset="img/tur-kasir-1-hp.webp"><img src="img/tur-kasir-1.webp" width="1696" height="1200" loading="lazy" alt="Layar Kasir dengan pencarian “print” dan dua layanan yang cocok"></picture>
+                  <picture><source media="(max-width: 767px)" srcset="img/tur-kasir-2-hp.webp"><img src="img/tur-kasir-2.webp" width="1696" height="1200" loading="lazy" alt="Struk berjalan berisi fotocopy, print warna, dan jilid dengan total Rp 26.000"></picture>
+                  <picture><source media="(max-width: 767px)" srcset="img/tur-kasir-3-hp.webp"><img src="img/tur-kasir-3.webp" width="1696" height="1200" loading="lazy" alt="Uang tunai Rp 50.000 dimasukkan dan kembalian Rp 24.000 terhitung"></picture>
+                  <picture><source media="(max-width: 767px)" srcset="img/tur-kasir-4-hp.webp"><img src="img/tur-kasir-4.webp" width="1696" height="1200" loading="lazy" alt="Ringkasan transaksi berhasil dengan total, uang dibayar, dan kembalian"></picture>
+                </div>
+              </div>
+            </div>
+            <div class="panel" role="tabpanel" id="panel-transfer" aria-labelledby="tab-transfer" hidden>
+              <div class="panel-teks">
+                <div>
+                  <h3>Uang titipan terpisah dari omzet</h3>
+                  <p>Catat transfer bank, tarik tunai, top up <span class="utuh">e-wallet</span>, dan bayar tagihan di struk yang sama. Hanya biaya admin yang dihitung sebagai pendapatan.</p>
+                </div>
+                <ol>
+                  <li><button type="button" class="langkah" aria-current="step"><span class="no">01</span><span>Buka form transfer</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">02</span><span>Isi nominal dan biaya admin</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">03</span><span>Gabungkan dengan layanan lain</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">04</span><span>Lihat pendapatan toko</span></button></li>
+                </ol>
+                <p class="panel-kaki">Aplikasi mencatat transaksi, tidak mengirim uang.</p>
+              </div>
+              <div class="panggung">
+                <div class="jendela">
+                  <picture class="tampil"><source media="(max-width: 767px)" data-srcset="img/tur-transfer-1-hp.webp"><img data-src="img/tur-transfer-1.webp" width="1696" height="1200" loading="lazy" alt="Form Tambah transfer dengan jenis transaksi, nominal, dan biaya admin"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-transfer-2-hp.webp"><img data-src="img/tur-transfer-2.webp" width="1696" height="1200" loading="lazy" alt="Form berisi nominal Rp 250.000 dan biaya admin Rp 5.000"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-transfer-3-hp.webp"><img data-src="img/tur-transfer-3.webp" width="1696" height="1200" loading="lazy" alt="Struk berisi fotocopy dan satu transfer bank"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-transfer-4-hp.webp"><img data-src="img/tur-transfer-4.webp" width="1696" height="1200" loading="lazy" alt="Rincian transaksi yang memisahkan nominal titipan dari pendapatan toko"></picture>
+                </div>
+              </div>
+            </div>
+            <div class="panel" role="tabpanel" id="panel-riwayat" aria-labelledby="tab-riwayat" hidden>
+              <div class="panel-teks">
+                <div>
+                  <h3>Buka lagi transaksi lama</h3>
+                  <p>Saring menurut tanggal dan status, buka rinciannya, atau batalkan transaksi yang salah. Stok yang terpakai ikut dikembalikan.</p>
+                </div>
+                <ol>
+                  <li><button type="button" class="langkah" aria-current="step"><span class="no">01</span><span>Lihat transaksi hari ini</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">02</span><span>Buka rincian</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">03</span><span>Batalkan dengan alasan</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">04</span><span>Omzet menyesuaikan</span></button></li>
+                </ol>
+                <p class="panel-kaki">Transaksi batal tetap tercatat di riwayat.</p>
+              </div>
+              <div class="panggung">
+                <div class="jendela">
+                  <picture class="tampil"><source media="(max-width: 767px)" data-srcset="img/tur-riwayat-1-hp.webp"><img data-src="img/tur-riwayat-1.webp" width="1696" height="1200" loading="lazy" alt="Daftar transaksi hari ini dengan jumlah transaksi dan omzet"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-riwayat-2-hp.webp"><img data-src="img/tur-riwayat-2.webp" width="1696" height="1200" loading="lazy" alt="Rincian satu transaksi: pelanggan, metode bayar, layanan, dan kembalian"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-riwayat-3-hp.webp"><img data-src="img/tur-riwayat-3.webp" width="1696" height="1200" loading="lazy" alt="Dialog pembatalan transaksi dengan kolom alasan"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-riwayat-4-hp.webp"><img data-src="img/tur-riwayat-4.webp" width="1696" height="1200" loading="lazy" alt="Daftar transaksi dengan satu transaksi berstatus Batal dan omzet yang berkurang"></picture>
+                </div>
+              </div>
+            </div>
+            <div class="panel" role="tabpanel" id="panel-stok" aria-labelledby="tab-stok" hidden>
+              <div class="panel-teks">
+                <div>
+                  <h3>Tahu bahan mana yang menipis</h3>
+                  <p>Tentukan batas minimum untuk tiap bahan. Barang masuk, barang keluar, dan hasil hitung ulang rak tercatat di riwayat mutasi.</p>
+                </div>
+                <ol>
+                  <li><button type="button" class="langkah" aria-current="step"><span class="no">01</span><span>Lihat daftar bahan</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">02</span><span>Saring yang menipis</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">03</span><span>Catat barang masuk</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">04</span><span>Periksa riwayat mutasi</span></button></li>
+                </ol>
+                <p class="panel-kaki">Satuan bebas: lembar, botol, pcs, atau roll.</p>
+              </div>
+              <div class="panggung">
+                <div class="jendela">
+                  <picture class="tampil"><source media="(max-width: 767px)" data-srcset="img/tur-stok-1-hp.webp"><img data-src="img/tur-stok-1.webp" width="1696" height="1200" loading="lazy" alt="Tabel stok kertas, toner, dan bahan jilid dengan status Aman, Menipis, atau Habis"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-stok-2-hp.webp"><img data-src="img/tur-stok-2.webp" width="1696" height="1200" loading="lazy" alt="Tabel stok yang hanya menampilkan bahan menipis dan habis"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-stok-3-hp.webp"><img data-src="img/tur-stok-3.webp" width="1696" height="1200" loading="lazy" alt="Form pergerakan stok untuk menambah 50 spiral kawat"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-stok-4-hp.webp"><img data-src="img/tur-stok-4.webp" width="1696" height="1200" loading="lazy" alt="Riwayat mutasi kertas A4 dengan pemakaian transaksi dan pembelian"></picture>
+                </div>
+              </div>
+            </div>
+            <div class="panel" role="tabpanel" id="panel-laporan" aria-labelledby="tab-laporan" hidden>
+              <div class="panel-teks">
+                <div>
+                  <h3>Omzet harian sampai jam tersibuk</h3>
+                  <p>Pilih rentang tanggal, lalu bandingkan dengan periode sebelumnya. Nominal titipan transfer tidak ikut dihitung sebagai omzet.</p>
+                </div>
+                <ol>
+                  <li><button type="button" class="langkah" aria-current="step"><span class="no">01</span><span>Ringkasan omzet</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">02</span><span>Tren harian</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">03</span><span>Cara bayar dan layanan teratas</span></button></li>
+                  <li><button type="button" class="langkah"><span class="no">04</span><span>Jam tersibuk</span></button></li>
+                </ol>
+                <p class="panel-kaki">Laporan berisi omzet, belum menghitung laba.</p>
+              </div>
+              <div class="panggung">
+                <div class="jendela">
+                  <picture class="tampil"><source media="(max-width: 767px)" data-srcset="img/tur-laporan-1-hp.webp"><img data-src="img/tur-laporan-1.webp" width="1696" height="1200" loading="lazy" alt="Laporan tujuh hari dengan total omzet, jumlah transaksi, dan rata-rata per transaksi"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-laporan-2-hp.webp"><img data-src="img/tur-laporan-2.webp" width="1696" height="1200" loading="lazy" alt="Grafik tren omzet harian dibandingkan periode sebelumnya"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-laporan-3-hp.webp"><img data-src="img/tur-laporan-3.webp" width="1696" height="1200" loading="lazy" alt="Diagram metode pembayaran dan peringkat layanan teratas"></picture>
+                  <picture><source media="(max-width: 767px)" data-srcset="img/tur-laporan-4-hp.webp"><img data-src="img/tur-laporan-4.webp" width="1696" height="1200" loading="lazy" alt="Omzet per kategori dan peta jam sibuk per hari"></picture>
+                </div>
+              </div>
+            </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="bagian" id="fitur" aria-labelledby="judul-fitur">
+      <div class="bungkus">
+        <header class="kepala kepala-fitur">
+          <h2 id="judul-fitur">Urusan toko dalam satu aplikasi</h2>
+          <p>Harga, struk, stok, laporan, dan cadangan data ada di komputer yang sama.</p>
+        </header>
+        <div class="bento-grid">
+          <article class="kartu bento b-lebar">
+            <div class="bento-teks"><h3>Harga grosir menyesuaikan jumlah</h3><p>Atur harga per tingkat, misalnya mulai 50 dan 200 lembar.</p></div>
+            <picture><source media="(max-width: 767px)" srcset="img/harga-hp.webp" width="680" height="540"><img src="img/harga.webp" width="1628" height="982" loading="lazy" alt="Katalog Kasir: harga fotocopy A4 turun menjadi Rp 250 mulai 50 lembar"></picture>
+          </article>
+          <article class="kartu bento b-sempit">
+            <div class="bento-teks"><h3>Kembalian langsung terhitung</h3><p>Rinciannya tampil setelah pembayaran.</p></div>
+            <picture><img src="img/struk.webp" width="828" height="982" loading="lazy" alt="Ringkasan transaksi: total Rp 26.000, dibayar Rp 50.000, kembalian Rp 24.000"></picture>
+          </article>
+          <article class="kartu bento b-separuh">
+            <div class="bento-teks"><h3>Stok berkurang saat transaksi</h3><p>Hubungkan layanan dengan bahan yang dipakainya.</p></div>
+            <picture><source media="(max-width: 767px)" srcset="img/stok-hp.webp" width="680" height="500"><img src="img/stok.webp" width="1228" height="904" loading="lazy" alt="Riwayat mutasi kertas HVS A4 dengan pemakaian dari tiap transaksi"></picture>
+          </article>
+          <article class="kartu bento b-separuh">
+            <div class="bento-teks"><h3>Jam ramai terlihat per hari</h3><p>Dihitung dari transaksi yang selesai.</p></div>
+            <picture><source media="(max-width: 767px)" srcset="img/jam-hp.webp" width="680" height="500"><img src="img/jam.webp" width="1228" height="904" loading="lazy" alt="Peta jam sibuk: transaksi paling banyak pukul 10 pada hari Rabu dan Kamis"></picture>
+          </article>
+          <article class="kartu bento b-penuh">
+            <div class="bento-teks"><h3>Cadangan data di komputer Anda</h3><p>Aplikasi membuat cadangan lokal harian saat dibuka. Simpan ke berkas dan pulihkan kapan saja secara manual.</p></div>
+            <picture><source media="(max-width: 767px)" srcset="img/cadangan-hp.webp" width="680" height="480"><img src="img/cadangan.webp" width="1692" height="796" loading="lazy" alt="Kartu Pencadangan lokal dengan tombol simpan ke file, pulihkan dari file, dan daftar cadangan"></picture>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="bagian-b" aria-labelledby="judul-lain">
+      <div class="bungkus">
+        <div class="kepala-baris">
+          <h2 id="judul-lain"><span class="redup">Yang membantu</span><br>di pekerjaan harian</h2>
+          <a class="tautan" href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Baca catatan rilis<span aria-hidden="true">→</span></a>
+        </div>
+        <ul class="kecil-grid">
+          <li class="kartu kecil"><svg class="iso" viewBox="0 0 250 200" width="250" height="200" fill="none" aria-hidden="true"><path d="M35.6 92L184.6 178L184.6 185L35.6 99Z"/><path d="M247 142L184.6 178L184.6 185L247 149Z"/><path d="M98 56L247 142L184.6 178L35.6 92Z"/><path d="M98.9 61.5L111 68.5L99.7 75L87.6 68Z"/><path d="M112.7 69.5L124.8 76.5L113.6 83L101.5 76Z"/><path d="M126.6 77.5L138.7 84.5L127.4 91L115.3 84Z"/><path d="M140.4 85.5L152.6 92.5L141.3 99L129.2 92Z"/><path d="M154.3 93.5L166.4 100.5L155.2 107L143 100Z"/><path d="M168.1 101.5L180.3 108.5L169 115L156.9 108Z"/><path d="M182 109.5L194.1 116.5L182.9 123L170.7 116Z"/><path d="M195.9 117.5L208 124.5L196.7 131L184.6 124Z"/><path d="M209.7 125.5L221.8 132.5L210.6 139L198.5 132Z"/><path d="M223.6 133.5L235.7 140.5L224.4 147L212.3 140Z"/><path d="M85 69.5L102.3 79.5L91.1 86L73.8 76Z"/><path d="M104.1 80.5L116.2 87.5L104.9 94L92.8 87Z"/><path d="M117.9 88.5L130 95.5L118.8 102L106.7 95Z"/><path d="M131.8 96.5L143.9 103.5L132.6 110L120.5 103Z"/><path d="M145.6 104.5L157.8 111.5L146.5 118L134.4 111Z"/><path d="M159.5 112.5L171.6 119.5L160.4 126L148.2 119Z"/><path d="M173.3 120.5L185.5 127.5L174.2 134L162.1 127Z"/><path d="M187.2 128.5L199.3 135.5L188.1 142L175.9 135Z"/><g class="tuts aksen t3"><path d="M189.8 139L210.6 151L210.6 155L189.8 143Z"/><path d="M221.8 144.5L210.6 151L210.6 155L221.8 148.5Z"/><path d="M201.1 132.5L221.8 144.5L210.6 151L189.8 139Z"/></g><path d="M71.2 77.5L93.7 90.5L82.4 97L59.9 84Z"/><path d="M95.4 91.5L107.5 98.5L96.3 105L84.1 98Z"/><path d="M109.3 99.5L121.4 106.5L110.1 113L98 106Z"/><path d="M123.1 107.5L135.2 114.5L124 121L111.9 114Z"/><path d="M137 115.5L149.1 122.5L137.8 129L125.7 122Z"/><path d="M150.8 123.5L163 130.5L151.7 137L139.6 130Z"/><path d="M164.7 131.5L176.8 138.5L165.5 145L153.4 138Z"/><path d="M178.5 139.5L190.7 146.5L179.4 153L167.3 146Z"/><g class="tuts aksen t1"><path d="M181.1 150L196.7 159L196.7 163L181.1 154Z"/><path d="M208 152.5L196.7 159L196.7 163L208 156.5Z"/><path d="M192.4 143.5L208 152.5L196.7 159L181.1 150Z"/></g><g class="tuts aksen t2"><path d="M46 88L63.4 98L63.4 102L46 92Z"/><path d="M74.6 91.5L63.4 98L63.4 102L74.6 95.5Z"/><path d="M57.3 81.5L74.6 91.5L63.4 98L46 88Z"/></g><path d="M76.3 96.5L90.2 104.5L78.9 111L65.1 103Z"/><path d="M91.9 105.5L154.3 141.5L143 148L80.7 112Z"/><path d="M156 142.5L169.9 150.5L158.6 157L144.8 149Z"/><path d="M171.6 151.5L185.5 159.5L174.2 166L160.4 158Z"/></svg><div><h3>Pintasan keyboard</h3><p>Tekan / untuk mencari layanan dan Ctrl+Enter untuk membayar.</p></div></li>
+          <li class="kartu kecil"><svg class="iso" viewBox="0 0 250 200" width="250" height="200" fill="none" aria-hidden="true"><g class="lembar l0"><path d="M48.8 112L135.4 162L135.4 165L48.8 115Z"/><path d="M201.2 124L135.4 162L135.4 165L201.2 127Z"/><path d="M114.6 74L201.2 124L135.4 162L48.8 112Z"/></g><g class="lembar l1"><path d="M48.8 90L135.4 140L135.4 143L48.8 93Z"/><path d="M201.2 102L135.4 140L135.4 143L201.2 105Z"/><path d="M114.6 52L201.2 102L135.4 140L48.8 90Z"/></g><g class="lembar l2"><path d="M48.8 68L135.4 118L135.4 121L48.8 71Z"/><path d="M201.2 80L135.4 118L135.4 121L201.2 83Z"/><path d="M114.6 30L201.2 80L135.4 118L48.8 68Z"/></g><g class="lembar l3"><path d="M48.8 46L135.4 96L135.4 99L48.8 49Z"/><path d="M201.2 58L135.4 96L135.4 99L201.2 61Z"/><path d="M114.6 8L201.2 58L135.4 96L48.8 46Z"/><path d="M114.6 14L130.2 23L74.8 55L59.2 46Z"/><path d="M131.9 30L180.4 58"/><path d="M125 34L156.2 52"/><path d="M116.3 39L138.9 52L123.3 61L100.8 48Z"/><path d="M144.1 55L166.6 68L151 77L128.5 64Z"/><path class="aksen" d="M93.8 52L144.1 81L133.7 87L83.4 58Z"/></g></svg><div><h3>Empat tema</h3><p>Terang, Krem Hangat, Gelap, dan Biru Malam, atau ikuti tema sistem.</p></div></li>
+          <li class="kartu kecil"><svg class="iso" viewBox="0 0 250 200" width="250" height="200" fill="none" aria-hidden="true"><path d="M34.9 118L125 170L125 184L34.9 132Z"/><path d="M215.1 118L125 170L125 184L215.1 132Z"/><path d="M125 66L215.1 118L125 170L34.9 118Z"/><path class="putus" d="M125 84L183.9 118L125 152L66.1 118Z"/><path class="putus" d="M66.1 118L66.1 75"/><path class="putus" d="M125 152L125 109"/><path class="putus" d="M183.9 118L183.9 75"/><g class="paket"><path d="M66.1 66L125 100L125 109L66.1 75Z"/><path d="M183.9 66L125 100L125 109L183.9 75Z"/><path d="M125 32L183.9 66L125 100L66.1 66Z"/><path class="aksen" d="M112.9 59L137.1 73"/><path class="aksen" d="M137.1 63L137.1 73L119.8 73"/></g></svg><div><h3>Pembaruan dari aplikasi</h3><p>Aplikasi memberi tahu saat ada versi baru. Unduh dan pasang dari sana.</p></div></li>
+          <li class="kartu kecil"><svg class="iso" viewBox="0 0 250 200" width="250" height="200" fill="none" aria-hidden="true"><path d="M104.1 56L187.3 104"/><path d="M104.1 56L48.7 88"/><g class="kartu"><path d="M107.6 32L66 56L66 98L107.6 74Z"/><path d="M73 62L90.3 52"/><path d="M73 69L97.2 55"/></g><g class="kartu"><path d="M119.7 39L78.2 63L78.2 105L119.7 81Z"/><path d="M85.1 69L102.4 59"/><path d="M85.1 76L109.3 62"/></g><g class="kartu"><path d="M131.9 46L90.3 70L90.3 112L131.9 88Z"/><path d="M97.2 76L114.5 66"/><path d="M97.2 83L121.5 69"/></g><g class="kartu aksen k"><path d="M144 53L102.4 77L102.4 119L144 95Z"/><path d="M109.3 83L126.7 73"/><path d="M109.3 90L133.6 76"/></g><g class="kartu"><path d="M156.1 60L114.5 84L114.5 126L156.1 102Z"/><path d="M121.5 90L138.8 80"/><path d="M121.5 97L145.7 83"/></g><g class="kartu"><path d="M168.2 67L126.7 91L126.7 133L168.2 109Z"/><path d="M133.6 97L150.9 87"/><path d="M133.6 104L157.8 90"/></g><path d="M48.7 88L131.9 136L131.9 176L48.7 128Z"/><path d="M187.3 104L131.9 136L131.9 176L187.3 144Z"/><path d="M78.2 117L102.4 131L102.4 143L78.2 129Z"/></svg><div><h3>Data di komputer sendiri</h3><p>Transaksi, stok, dan pengaturan tersimpan di satu basis data lokal.</p></div></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="ajakan" id="unduh" aria-labelledby="judul-ajakan">
+      <img class="ajakan-latar" src="img/cta.webp" width="1680" height="720" loading="lazy" alt="">
+      <img src="favicon.svg" width="56" height="56" alt="">
+      <h2 id="judul-ajakan">Kasir fotocopy,<br>siap di komputer toko.</h2>
+      <div class="aksi">
+          <details class="unduh tengah">
+            <summary class="btn btn-utama"><svg class="ik os-ikon hanya-lebar" aria-hidden="true"><use href="#i-windows"/></svg><span class="hanya-lebar">Unduh untuk <span data-os-nama>Windows</span></span><span class="hanya-sempit">Unduh untuk komputer</span><svg class="ik panah" aria-hidden="true"><use href="#i-panah"/></svg></summary>
+            <div class="menu">
+              <p class="menu-judul">Pilih sistem komputer</p>
+              <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-windows-x86_64.exe" data-os="windows"><span class="baris"><b>Windows</b><i class="cocok">Komputer ini</i><small>.exe</small></span><span class="ket">64-bit. Langsung dibuka tanpa proses instalasi.</span></a>
+              <a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/fotocopy-app-linux-x86_64" data-os="linux"><span class="baris"><b>Linux</b><i class="cocok">Komputer ini</i><small>x86_64</small></span><span class="ket">64-bit. Beri izin eksekusi sebelum dibuka.</span></a>
+              <p class="menu-kaki"><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/SHA256SUMS.txt">Checksum SHA-256</a><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Semua rilis</a></p>
+            </div>
+          </details>
+          <a class="btn btn-kedua" href="#pasang">Cara memasang</a>
+      </div>
+    </section>
+
+    <section class="bungkus angka" aria-label="Ringkasan">
+      <div><p class="besar">Offline</p><p>Kasir, stok, dan laporan berjalan tanpa internet.</p></div>
+      <div><p class="besar">2 sistem</p><p>Windows dan Linux, keduanya untuk komputer 64-bit.</p></div>
+      <div><p class="besar">4 tema</p><p>Dua terang dan dua gelap, bisa mengikuti sistem.</p></div>
+    </section>
+
+    <section class="bagian-b" id="pasang" aria-labelledby="judul-pasang">
+      <div class="bungkus">
+        <h2 id="judul-pasang"><span class="redup">Cara memasang</span><br>di Windows atau Linux</h2>
+      </div>
+      <ul class="pasang-daftar" data-geser>
+          <li class="kartu pasang"><p>Unduh berkas yang sesuai dengan sistem komputer. Satu berkas itu sudah berisi seluruh aplikasi.</p><div class="pasang-kaki"><span class="bulat"><svg class="ik " aria-hidden="true"><use href="#i-unduh"/></svg></span><p><b>1. Unduh</b><span>Windows dan Linux</span></p></div></li>
+          <li class="kartu pasang"><p>Pindahkan ke folder yang tetap, misalnya Documents. Pembaruan akan mengganti berkas di folder itu.</p><div class="pasang-kaki"><span class="bulat"><svg class="ik " aria-hidden="true"><use href="#i-folder"/></svg></span><p><b>2. Simpan</b><span>Windows dan Linux</span></p></div></li>
+          <li class="kartu pasang"><p>Klik dua kali untuk membuka. Isi nama toko di Pengaturan, lalu sesuaikan layanan dan harganya.</p><div class="pasang-kaki"><span class="bulat"><svg class="ik " aria-hidden="true"><use href="#i-jendela"/></svg></span><p><b>3. Buka</b><span>Windows</span></p></div></li>
+          <li class="kartu pasang"><p>Kalau SmartScreen menahan aplikasi, pilih <b>More info</b>, lalu <b>Run anyway</b>.</p><div class="pasang-kaki"><span class="bulat"><svg class="ik " aria-hidden="true"><use href="#i-windows"/></svg></span><p><b>Peringatan SmartScreen</b><span>Windows</span></p></div></li>
+          <li class="kartu pasang"><p>Beri izin eksekusi, lalu jalankan: <code>chmod +x fotocopy-app-linux-x86_64</code> <code>./fotocopy-app-linux-x86_64</code></p><div class="pasang-kaki"><span class="bulat"><svg class="ik " aria-hidden="true"><use href="#i-linux"/></svg></span><p><b>Izin eksekusi</b><span>Linux</span></p></div></li>
+      </ul>
+      <div class="titik-geser hanya-sempit" aria-hidden="true"><i class="kini"></i><i></i><i></i><i></i><i></i></div>
+    </section>
+
+    <section class="tanya bungkus" id="tanya" aria-labelledby="judul-tanya">
+      <h2 id="judul-tanya">Pertanyaan yang <br class="hanya-lebar">sering muncul</h2>
+      <div class="tanya-daftar">
+          <details name="tanya" open><summary><span>Apa itu Manajemen Fotocopy?</span><span class="plus" aria-hidden="true"></span></summary><div class="jawab"><p>Aplikasi desktop untuk satu toko fotocopy. Isinya kasir, riwayat transaksi, daftar layanan dan harga, stok bahan, laporan omzet, dan pengaturan toko.</p></div></details>
+          <details name="tanya"><summary><span>Di mana data toko disimpan?</span><span class="plus" aria-hidden="true"></span></summary><div class="jawab"><p>Di komputer yang dipakai. Di Windows, foldernya <code>%APPDATA%\id.fotocopy.manajemen</code>. Di Linux, <code>~/.config/id.fotocopy.manajemen</code>.</p></div></details>
+          <details name="tanya"><summary><span>Apakah aplikasi perlu internet?</span><span class="plus" aria-hidden="true"></span></summary><div class="jawab"><p>Tidak untuk kasir, stok, dan laporan. Internet dipakai untuk memeriksa dan mengunduh versi baru.</p></div></details>
+          <details name="tanya"><summary><span>Apakah bisa mencetak struk?</span><span class="plus" aria-hidden="true"></span></summary><div class="jawab"><p>Belum. Rincian dan kembalian tampil di layar setelah pembayaran, dan bisa dibuka lagi dari Riwayat.</p></div></details>
+          <details name="tanya"><summary><span>Bagaimana cara pindah ke komputer baru?</span><span class="plus" aria-hidden="true"></span></summary><div class="jawab"><p>Di komputer lama, buka Pengaturan dan pilih Simpan cadangan ke file. Pasang aplikasi di komputer baru, lalu pilih Pulihkan dari file. Data yang ada di komputer baru akan diganti.</p></div></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bawah">
+    <div class="bawah-isi">
+      <div class="bawah-kiri">
+        <a class="merek" href="#isi"><img src="favicon.svg" width="22" height="22" alt="">Manajemen Fotocopy</a>
+        <p>Aplikasi kasir untuk Windows dan Linux<br>Semua angka di tangkapan layar adalah data contoh.</p>
+      </div>
+      <nav aria-label="Kaki halaman">
+        <div><h2>Produk</h2><ul><li><a href="#unduh">Unduh</a></li><li><a href="#tur">Cara kerja</a></li><li><a href="#fitur">Fitur</a></li></ul></div>
+        <div><h2>Bantuan</h2><ul><li><a href="#pasang">Cara memasang</a></li><li><a href="#tanya">Tanya jawab</a></li><li><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/issues">Laporkan masalah</a></li></ul></div>
+        <div><h2>GitHub</h2><ul><li><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop">Kode sumber</a></li><li><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases">Rilis</a></li><li><a href="https://github.com/dzkrii/manajemen-fotocopy-desktop/releases/latest/download/SHA256SUMS.txt">Checksum</a></li></ul></div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
