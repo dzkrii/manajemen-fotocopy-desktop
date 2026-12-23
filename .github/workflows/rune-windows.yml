@@ -30,6 +30,14 @@ jobs:
       - name: Build rilis fotocopy-app
         run: cargo build --release -p fotocopy-app
 
+      # Subsystem 2 = GUI. Nilai 3 (konsol) membuat jendela Command Prompt ikut terbuka.
+      - name: Pastikan aplikasi tidak membuka jendela konsol
+        shell: pwsh
+        run: |
+          $b = [IO.File]::ReadAllBytes("target/release/fotocopy-app.exe")
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3C) + 0x5C)
+          if ($sub -ne 2) { Write-Error "Subsystem $sub, seharusnya 2 (GUI)."; exit 1 }
+
       - name: Ukuran biner
         shell: pwsh
         run: |

@@ -54,6 +54,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/fotocopy-app.exe dist/fotocopy-app-windows-x86_64.exe
 
+      # Subsystem 2 = GUI. Nilai 3 (konsol) membuat jendela Command Prompt ikut terbuka.
+      - name: Pastikan aplikasi tidak membuka jendela konsol
+        shell: pwsh
+        run: |
+          $b = [IO.File]::ReadAllBytes("target/release/fotocopy-app.exe")
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3C) + 0x5C)
+          if ($sub -ne 2) { Write-Error "Subsystem $sub, seharusnya 2 (GUI)."; exit 1 }
+
       - uses: actions/upload-artifact@v4
         with:
           name: fotocopy-windows
