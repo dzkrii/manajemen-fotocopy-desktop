@@ -319,7 +319,7 @@ impl<'a> Heatmap<'a> {
                 .w_full()
                 .padding(18.0)
                 .gap(8.0)
-                .radius(8.0)
+                .radius(6.0)
                 .fill(self.tokens.bg_subtle)
                 .border(1.0, self.tokens.border)
                 .items_center()
@@ -352,7 +352,7 @@ impl<'a> Heatmap<'a> {
             header_row = header_row.child(
                 row().grow(1.0).min_w(12.0).justify_center().child(
                     text(lbl)
-                        .font(TextStyle::new(10.5, 500.0).features("'tnum' 1"))
+                        .font(TextStyle::new(11.0, 500.0).features("'tnum' 1"))
                         .color(self.tokens.text_muted)
                         .single_line(),
                 ),
@@ -461,13 +461,13 @@ impl<'a> Heatmap<'a> {
                     .child(
                         text(prefix)
                             .key(format!("{}-readout-label", self.key))
-                            .font(TextStyle::new(12.5, 500.0))
+                            .font(TextStyle::new(13.0, 500.0))
                             .color(self.tokens.text_secondary),
                     )
                     .child(
                         text(val_str)
                             .key(format!("{}-readout-value", self.key))
-                            .font(TextStyle::new(12.5, 700.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 700.0).features("'tnum' 1"))
                             .color(self.tokens.text_primary),
                     )
             }
@@ -482,7 +482,7 @@ impl<'a> Heatmap<'a> {
                 .child(
                     text("Arahkan penunjuk atau fokus ke kotak untuk melihat nilai.")
                         .key(format!("{}-readout-label", self.key))
-                        .font(TextStyle::new(12.5, 400.0))
+                        .font(TextStyle::new(13.0, 400.0))
                         .color(self.tokens.text_muted),
                 ),
         };

@@ -4,20 +4,20 @@ use fotocopy_core::{
     services::{PriceTier, Service, ServiceInput, StockUsage},
     stock::StockItem,
 };
-use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, row, text};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, TextStyle, col, row, text};
 use rune_kit::{
-    Button, Card, Cell, Field, Kit, Select, SelectOption, Table, TableColumn, TableState, TextInput,
+    Button, Cell, ControlSize, Field, Kit, Select, SelectOption, Table, TableColumn, TableState, TableStyle, TextInput,
 };
 
 use crate::backend::UiError;
 use crate::format::format_rupiah_i64;
-use crate::pages::{info_row, page_header};
+use crate::pages::{info_row, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
-    ConfirmDialog, EmptyState, Modal, Pager, PagerMetrics, primary_button_skin,
-    secondary_button_skin,
+    ConfirmDialog, EmptyState, Modal, Pager, PagerMetrics,
+    danger_outline_button_skin, filter_button_skin, primary_button_skin, secondary_button_skin,
 };
-use crate::{AppState, app_ctx};
+use crate::{AppState, app_ctx, icons};
 
 #[derive(Default)]
 pub struct TierForm {
@@ -369,6 +369,7 @@ pub fn view(
         .child(
             Button::new("Tambah layanan")
                 .skin(primary_button_skin(t, k))
+                .icon(&icons::PLUS)
                 .on_press(|s: &mut AppState| open_form(s, None))
                 .build(k)
                 .key("layanan-add"),
@@ -385,7 +386,8 @@ pub fn view(
     for (label, active_only) in [("Semua", false), ("Aktif", true)] {
         filters = filters.child(
             Button::new(label)
-                .skin(secondary_button_skin(t, k))
+                .skin(filter_button_skin(t, k, state.active_only == active_only))
+                .pressed(state.active_only == active_only)
                 .on_press(move |s: &mut AppState| {
                     s.layanan.active_only = active_only;
                     s.layanan.page = 1;
@@ -395,7 +397,8 @@ pub fn view(
     }
     let mut category_filters = row().gap(8.0).child(
         Button::new("Semua kategori")
-            .skin(secondary_button_skin(t, k))
+            .skin(filter_button_skin(t, k, state.category.is_empty()))
+            .pressed(state.category.is_empty())
             .on_press(|s: &mut AppState| {
                 s.layanan.category.clear();
                 s.layanan.page = 1;
@@ -404,9 +407,11 @@ pub fn view(
     );
     for category in categories {
         let value = category.clone();
+        let active = state.category == category;
         category_filters = category_filters.child(
             Button::new(category)
-                .skin(secondary_button_skin(t, k))
+                .skin(filter_button_skin(t, k, active))
+                .pressed(active)
                 .on_press(move |s: &mut AppState| {
                     s.layanan.category = value.clone();
                     s.layanan.page = 1;
@@ -443,6 +448,11 @@ pub fn view(
             |s: &AppState, i| std::borrow::Cow::Owned(s.layanan.visible()[i].id.clone()),
         )
         .name("Daftar layanan")
+        // Baris bawaan 28px terlalu pendek untuk tombol aksi 30px.
+        .style(TableStyle {
+            row_height: 40.0,
+            ..TableStyle::from_kit(k)
+        })
         .column(
             TableColumn::new("name", "Nama")
                 .flex(2.0)
@@ -477,19 +487,22 @@ pub fn view(
                         .gap(4.0)
                         .child(
                             Button::new("Ubah")
+                                .control_size(ControlSize::Small)
                                 .skin(secondary_button_skin(&action_theme, &action_kit))
                                 .on_press(move |s: &mut AppState| open_form(s, Some(id.clone())))
                                 .build(&action_kit),
                         )
                         .child(
                             Button::new(if is_active { "Nonaktif" } else { "Aktif" })
+                                .control_size(ControlSize::Small)
                                 .skin(secondary_button_skin(&action_theme, &action_kit))
                                 .on_press(move |s: &mut AppState| toggle(s, &toggle_id))
                                 .build(&action_kit),
                         )
                         .child(
                             Button::new("Hapus")
-                                .skin(secondary_button_skin(&action_theme, &action_kit))
+                                .control_size(ControlSize::Small)
+                                .skin(danger_outline_button_skin(&action_theme, &action_kit))
                                 .on_press(move |s: &mut AppState| {
                                     s.layanan.delete_target = Some(delete_id.clone())
                                 })
@@ -504,7 +517,7 @@ pub fn view(
                 "price" => format_rupiah_i64(item.price),
                 "tiers" => item.tiers.len().to_string(),
                 "active" => if item.active { "Aktif" } else { "Nonaktif" }.to_string(),
-                _ => "—".to_string(),
+                _ => "-".to_string(),
             })
         })
         .on_sort(|s: &mut AppState, column, dir, _| {
@@ -813,10 +826,13 @@ pub fn view(
             t,
         ))
         .child(
-            Card::new()
-                .title("Daftar Layanan & Tarif", None)
-                .child(content)
-                .build(k),
+            section_card(t, k)
+                .child(
+                    text("Daftar layanan & tarif")
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(t.text_primary),
+                )
+                .child(content),
         )
 }
 

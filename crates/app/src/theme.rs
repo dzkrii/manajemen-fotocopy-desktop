@@ -1,7 +1,7 @@
 //! Sistem tema dan token warna yang diporting dari `tokens.css` dan `themes.ts`.
 
 use rune::Color;
-use rune_kit::{Kit, PaletteFocus, PaletteSeed};
+use rune_kit::{ButtonMetrics, FieldMetrics, Kit, PaletteFocus, PaletteSeed, SegmentedMetrics};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThemeKind {
@@ -217,7 +217,7 @@ pub fn all_themes() -> [ThemeDefinition; 4] {
                 text_primary: Color::srgb(0x1f1a14),
                 text_muted: Color::srgb(0x635748),
                 accent: Color::srgb(0x0f766e),
-                success: Color::srgb(0x15803d),
+                success: Color::srgb(0x166534),
             },
         },
         ThemeDefinition {
@@ -233,7 +233,7 @@ pub fn all_themes() -> [ThemeDefinition; 4] {
                 border: Color::srgb(0x3c465b),
                 text_primary: Color::srgb(0xf3f4f6),
                 text_muted: Color::srgb(0x94a3b8),
-                accent: Color::srgb(0x3b82f6),
+                accent: Color::srgb(0x60a5fa),
                 success: Color::srgb(0x34d399),
             },
         },
@@ -786,6 +786,33 @@ impl ThemeTokens {
         kit.radius.sm = 6.0;
         kit.radius.md = 8.0;
         kit.radius.lg = 12.0;
+        // Bawaan rune-kit meniru tombol macOS (Regular 24px), terlalu pendek untuk meja kasir.
+        let size = |height, padding_x| ButtonMetrics {
+            height,
+            padding_x,
+            radius: 6.0,
+            icon: 16.0,
+        };
+        let mut buttons = ButtonMetrics::kit(&kit);
+        buttons.mini = size(24.0, 10.0);
+        buttons.small = size(30.0, 12.0);
+        buttons.regular = size(36.0, 16.0);
+        buttons.large = size(44.0, 20.0);
+        buttons.extra_large = size(48.0, 24.0);
+        kit.metrics.button = Some(buttons);
+        // Input dan kontrol segmented setinggi tombol Regular agar sejajar dalam satu baris.
+        kit.metrics.field = Some(FieldMetrics {
+            height: 36.0,
+            large_height: 44.0,
+            padding_x: 12.0,
+            radius: 6.0,
+            ..FieldMetrics::kit(&kit)
+        });
+        kit.metrics.segmented = Some(SegmentedMetrics {
+            height: 36.0,
+            radius: 6.0,
+            ..SegmentedMetrics::kit(&kit)
+        });
         kit
     }
 }

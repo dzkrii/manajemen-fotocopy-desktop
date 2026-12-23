@@ -198,7 +198,7 @@ fn loading_dashboard(is_range: bool, narrow: bool, t: &ThemeTokens, k: &Kit) -> 
             .border(1.0, t.border)
             .child(
                 text(status_msg)
-                    .font(body_style(13.5, 500.0))
+                    .font(body_style(13.0, 500.0))
                     .color(t.text_muted),
             ),
     )
@@ -416,7 +416,7 @@ fn range_controls_bar(
             text(msg)
                 .key("laporan-range-validation-error")
                 .role("alert")
-                .font(body_style(12.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.danger)
                 .wrap(),
         );
@@ -540,7 +540,7 @@ fn donut_card_table(key: &str, rows: &[DonutRow], t: &ThemeTokens) -> El {
         .role("table")
         .label("Tabel komposisi omzet")
         .w_full()
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .border(1.0, t.border)
         .child(
@@ -598,7 +598,7 @@ fn donut_card_table(key: &str, rows: &[DonutRow], t: &ThemeTokens) -> El {
                 .child(
                     el().grow(1.0).min_w(0.0).child(
                         text(&r.label)
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_primary)
                             .truncate(),
                     ),
@@ -606,7 +606,7 @@ fn donut_card_table(key: &str, rows: &[DonutRow], t: &ThemeTokens) -> El {
                 .child(
                     el().w(120.0).child(
                         text(format_rupiah(Some(r.value)))
-                            .font(TextStyle::new(12.5, 500.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                             .color(t.text_secondary),
                     ),
                 )
@@ -636,19 +636,19 @@ fn transfer_metric_box(
         .min_w(0.0)
         .padding(14.0)
         .gap(4.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .border(1.0, t.border)
         .child(
             text(label)
-                .font(body_style(12.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.text_secondary)
                 .wrap(),
         )
         .child(
             text(value)
                 .key(format!("{key}-value"))
-                .font(TextStyle::new(19.0, 700.0).features("'tnum' 1"))
+                .font(TextStyle::new(20.0, 700.0).features("'tnum' 1"))
                 .color(t.text_primary)
                 .wrap(),
         )
@@ -697,7 +697,7 @@ fn transfer_summary_card(
         "laporan-transfer-volume",
         "Volume nominal",
         &volume_val,
-        "Informasi — tidak dihitung sebagai pendapatan",
+        "Informasi, tidak dihitung sebagai pendapatan",
         t.text_muted,
         t,
     );
@@ -735,7 +735,7 @@ fn transfer_summary_card(
                             .min_w(0.0)
                             .gap(2.0)
                             .child(
-                                text("Layanan Transfer")
+                                text("Layanan transfer")
                                     .font(body_style(16.0, 700.0))
                                     .color(t.text_primary),
                             )
@@ -939,7 +939,7 @@ fn services_table_section(
                                 .items_center()
                                 .child(
                                     text(&srv.name)
-                                        .font(body_style(13.5, 500.0))
+                                        .font(body_style(13.0, 500.0))
                                         .color(t.text_primary)
                                         .truncate(),
                                 )
@@ -951,7 +951,7 @@ fn services_table_section(
                                 )
                         } else {
                             text(&srv.name)
-                                .font(body_style(13.5, 500.0))
+                                .font(body_style(13.0, 500.0))
                                 .color(t.text_primary)
                                 .truncate()
                         },
@@ -960,14 +960,14 @@ fn services_table_section(
                 .child(
                     el().w(110.0).child(
                         text(format_qty(Some(srv.qty as f64), 0))
-                            .font(TextStyle::new(13.5, 500.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                             .color(t.text_secondary),
                     ),
                 )
                 .child(
                     el().w(150.0).child(
                         text(format_rupiah(Some(srv.total as f64)))
-                            .font(TextStyle::new(13.5, 600.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                             .color(t.text_primary),
                     ),
                 ),
@@ -1548,7 +1548,7 @@ fn range_panel(
         daily_rows_section = daily_rows_section.child(
             card_surface("laporan-daily-rows-empty", t).child(
                 text("Tidak ada hari dengan transaksi pada rentang ini.")
-                    .font(body_style(13.5, 400.0))
+                    .font(body_style(13.0, 400.0))
                     .color(t.text_muted),
             ),
         );
@@ -1614,21 +1614,21 @@ fn range_panel(
                     .child(
                         el().grow(1.0).min_w(0.0).child(
                             text(format_date_short(&d.date))
-                                .font(TextStyle::new(13.5, 500.0).features("'tnum' 1"))
+                                .font(TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                                 .color(if zero { t.text_muted } else { t.text_primary }),
                         ),
                     )
                     .child(
                         el().w(110.0).child(
                             text(format_qty(Some(d.count as f64), 0))
-                                .font(TextStyle::new(13.5, 500.0).features("'tnum' 1"))
+                                .font(TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                                 .color(if zero { t.text_muted } else { t.text_secondary }),
                         ),
                     )
                     .child(
                         el().w(150.0).child(
                             text(format_rupiah(Some(d.total as f64)))
-                                .font(TextStyle::new(13.5, 600.0).features("'tnum' 1"))
+                                .font(TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                                 .color(if d.total == 0 {
                                     t.text_muted
                                 } else {
@@ -1908,7 +1908,7 @@ fn daily_panel(
     if report.low_stock.is_empty() {
         low_stock_card = low_stock_card.child(
             text("Semua stok bahan berada di atas batas minimum.")
-                .font(body_style(13.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.success),
         );
     } else {
@@ -1933,7 +1933,7 @@ fn daily_panel(
                     )
                     .child(
                         text(&stk.name)
-                            .font(body_style(13.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_primary)
                             .truncate(),
                     )

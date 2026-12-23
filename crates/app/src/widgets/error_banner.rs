@@ -110,7 +110,7 @@ impl ErrorBanner {
                             .gap(4.0)
                             .child(
                                 text(heading)
-                                    .font(TextStyle::new(13.5, 600.0))
+                                    .font(TextStyle::new(13.0, 600.0))
                                     .color(t.danger)
                                     .wrap(),
                             )

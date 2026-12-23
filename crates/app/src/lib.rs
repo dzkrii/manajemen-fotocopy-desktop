@@ -165,7 +165,7 @@ fn render_widget_preview(
                 .border(1.0, t.border)
                 .child(
                     text("Pratinjau Widget Bersama")
-                        .font(TextStyle::new(17.0, 700.0))
+                        .font(TextStyle::new(16.0, 700.0))
                         .color(t.text_primary),
                 )
                 .child(
@@ -341,11 +341,9 @@ pub fn app_spec() -> AppSpec<AppState> {
                 s.theme_pref = ThemePreference::Theme(ThemeId::Terang);
                 s.pengaturan.loading_settings = true;
                 s.pengaturan.loading_backups = true;
-                s.pengaturan.loading_google = true;
             }),
             ("pengaturan-terisi", |s| {
                 use fotocopy_core::backup::BackupFile;
-                use fotocopy_core::google::GoogleStatus;
                 use fotocopy_core::settings::Settings;
 
                 s.screen = Screen::Page;
@@ -369,17 +367,8 @@ pub fn app_spec() -> AppSpec<AppState> {
                         created_at: "2026-12-16T08:00:00Z".to_string(),
                     },
                 ];
-                s.pengaturan.google_status = Some(GoogleStatus {
-                    configured: true,
-                    signed_in: true,
-                    email: Some("admin@berkahjaya.id".to_string()),
-                    auto_backup: true,
-                    last_cloud_backup_at: Some("2026-12-17T07:30:00Z".to_string()),
-                    last_cloud_error: None,
-                });
             }),
             ("pengaturan-galat", |s| {
-                use fotocopy_core::google::GoogleStatus;
 
                 s.screen = Screen::Page;
                 s.active_page = NavPage::Pengaturan;
@@ -388,14 +377,6 @@ pub fn app_spec() -> AppSpec<AppState> {
                 s.pengaturan.backups_error = Some(UiError::from(
                     "Folder cadangan lokal tidak dapat dibaca.".to_string(),
                 ));
-                s.pengaturan.google_status = Some(GoogleStatus {
-                    configured: false,
-                    signed_in: false,
-                    email: None,
-                    auto_backup: false,
-                    last_cloud_backup_at: None,
-                    last_cloud_error: None,
-                });
             }),
             ("widget-toast", |s| {
                 s.screen = Screen::Page;

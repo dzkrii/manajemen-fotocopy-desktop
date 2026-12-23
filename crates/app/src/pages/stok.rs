@@ -4,7 +4,8 @@ use crate::pages::{body_style, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
     ConfirmDialog, EmptyState, ErrorBanner, ErrorBannerVariant, Modal, Pager, PagerMetrics,
-    danger_button_skin, primary_button_skin, secondary_button_skin,
+    danger_outline_button_skin, filter_button_skin, primary_button_skin,
+    secondary_button_skin,
 };
 use crate::{AppState, app_ctx, backend::UiError, icons};
 use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput, StockMovement};
@@ -768,7 +769,7 @@ fn render_move_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
                 };
                 preview_row = preview_row.child(
                     text(format!("(selisih: {delta_str} {})", target.unit))
-                        .font(body_style(12.5, 400.0))
+                        .font(body_style(13.0, 400.0))
                         .color(t.text_muted),
                 );
             }
@@ -951,7 +952,7 @@ fn render_history_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut V
                             format_qty(Some(target.qty), 3),
                             target.unit
                         ))
-                        .font(body_style(12.5, 600.0))
+                        .font(body_style(13.0, 600.0))
                         .color(t.text_primary),
                     ),
             );
@@ -964,7 +965,7 @@ fn render_history_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut V
                     .w_full()
                     .padding(24.0)
                     .center()
-                    .radius(8.0)
+                    .radius(6.0)
                     .fill(t.bg_subtle)
                     .border(1.0, t.border)
                     .child(
@@ -1178,7 +1179,7 @@ fn action_cell(item: &StockItem, t: &ThemeTokens, k: &Kit) -> El {
         .child(
             Button::new("Hapus")
                 .control_size(ControlSize::Small)
-                .skin(danger_button_skin(t, k))
+                .skin(danger_outline_button_skin(t, k))
                 .help(format!("Hapus {}", item.name))
                 .on_press(move |s: &mut AppState, _: &mut Tx| open_delete(s, &item_hapus))
                 .build(k)
@@ -1215,14 +1216,9 @@ pub fn view(
         (2, "stok-filter-habis", "Habis"),
     ] {
         let active = state.filter == filter;
-        let skin = if active {
-            primary_button_skin(t, k)
-        } else {
-            secondary_button_skin(t, k)
-        };
         controls = controls.child(
             Button::new(label)
-                .skin(skin)
+                .skin(filter_button_skin(t, k, active))
                 .pressed(active)
                 .on_press(move |s: &mut AppState, _: &mut Tx| {
                     s.stok.filter = filter;
@@ -1264,6 +1260,7 @@ pub fn view(
             let empty_action = if state.items.is_empty() {
                 Button::new("Tambah item stok")
                     .skin(primary_button_skin(t, k))
+                    .icon(&icons::PLUS)
                     .on_press(|s: &mut AppState, _: &mut Tx| open_create_item(s))
                     .build(k)
                     .key("stok-empty-add-btn")

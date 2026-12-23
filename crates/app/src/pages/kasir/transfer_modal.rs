@@ -67,7 +67,7 @@ pub(super) fn view(
         )
         .height(34.0)
         .width(None)
-        .text_style(TextStyle::new(13.5, 600.0))
+        .text_style(TextStyle::new(13.0, 600.0))
         .select_all_on_focus(true)
         .on_edit(|s: &mut AppState| &mut s.kasir.transfer_modal.amount_edit)
         .on_change(|s: &mut AppState, _| {
@@ -109,7 +109,7 @@ pub(super) fn view(
         )
         .height(34.0)
         .width(None)
-        .text_style(TextStyle::new(13.5, 600.0))
+        .text_style(TextStyle::new(13.0, 600.0))
         .select_all_on_focus(true)
         .on_edit(|s: &mut AppState| &mut s.kasir.transfer_modal.fee_edit)
         .on_change(|s: &mut AppState, _| {
@@ -194,7 +194,7 @@ pub(super) fn view(
         .w_full()
         .padding(10.0)
         .gap(2.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.success_soft)
         .border(1.0, t.success_border)
         .child(
@@ -205,7 +205,7 @@ pub(super) fn view(
                 format_rupiah_i64(live_total),
                 format_rupiah_i64(live_fee),
             ))
-            .font(body_style(12.5, 600.0))
+            .font(body_style(13.0, 600.0))
             .color(t.text_primary)
             .wrap(),
         );

@@ -254,7 +254,7 @@ fn progress_bar_el(progress: DownloadProgress, t: &ThemeTokens) -> El {
                 .items_center()
                 .child(
                     text("Mengunduh & memverifikasi pembaruan…")
-                        .font(body_style(12.5, 600.0))
+                        .font(body_style(13.0, 600.0))
                         .color(t.text_primary),
                 )
                 .child(
@@ -283,7 +283,7 @@ pub fn home_update_banner(s: &AppState, t: &ThemeTokens) -> Option<El> {
 
     let (label, version_for_dismiss) = if s.update.installed_pending_restart {
         (
-            "Pembaruan selesai dipasang — mulai ulang untuk memakai versi baru".to_string(),
+            "Pembaruan selesai dipasang, mulai ulang untuk memakai versi baru".to_string(),
             None,
         )
     } else if let Some(avail) = &s.update.available {
@@ -313,6 +313,7 @@ pub fn home_update_banner(s: &AppState, t: &ThemeTokens) -> Option<El> {
                 .press_on_return()
                 .focus_ring(2.0, 2.0, t.focus_ring)
                 .focus_ring_radius(8.0)
+                .min_h(30.0)
                 .items_center()
                 .gap(8.0)
                 .on_press(|s: &mut AppState| {
@@ -335,7 +336,7 @@ pub fn home_update_banner(s: &AppState, t: &ThemeTokens) -> Option<El> {
                 .press_on_return()
                 .focus_ring(2.0, 2.0, t.focus_ring)
                 .focus_ring_radius(999.0)
-                .size(22.0, 22.0)
+                .size(30.0, 30.0)
                 .radius(999.0)
                 .center()
                 .hover_fill(t.accent_border)
@@ -368,8 +369,8 @@ pub fn topbar_update_pill(s: &AppState, t: &ThemeTokens) -> Option<El> {
             .press_on_return()
             .focus_ring(2.0, 2.0, t.focus_ring)
             .focus_ring_radius(8.0)
-            .px(10.0)
-            .py(5.0)
+            .min_h(32.0)
+            .px(14.0)
             .gap(6.0)
             .items_center()
             .radius(999.0)
@@ -388,7 +389,7 @@ pub fn topbar_update_pill(s: &AppState, t: &ThemeTokens) -> Option<El> {
     )
 }
 
-/// Kartu "Pembaruan Aplikasi" di halaman Pengaturan.
+/// Kartu "Pembaruan aplikasi" di halaman Pengaturan.
 pub fn pengaturan_update_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     let u = &s.update;
     let status_badge = if u.installed_pending_restart {
@@ -433,15 +434,15 @@ pub fn pengaturan_update_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                                 .gap(8.0)
                                 .items_center()
                                 .child(
-                                    text("Pembaruan Aplikasi")
-                                        .font(body_style(17.0, 700.0))
+                                    text("Pembaruan aplikasi")
+                                        .font(body_style(16.0, 700.0))
                                         .color(t.text_primary),
                                 )
                                 .child(status_badge.build(k)),
                         )
                         .child(
                             text("Periksa rilis terbaru dari GitHub Releases dan pasang pembaruan langsung dengan verifikasi SHA-256 & tanda tangan Ed25519.")
-                                .font(body_style(13.5, 400.0))
+                                .font(body_style(13.0, 400.0))
                                 .color(t.text_secondary)
                                 .wrap(),
                         ),
@@ -544,7 +545,7 @@ pub fn pengaturan_update_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                 .w_full()
                 .padding(14.0)
                 .gap(10.0)
-                .radius(8.0)
+                .radius(6.0)
                 .fill(t.bg_subtle)
                 .border(1.0, t.accent_border)
                 .child(
@@ -565,7 +566,7 @@ pub fn pengaturan_update_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                                     .map(|b| format_bytes(Some(b as f64)))
                                     .unwrap_or_default(),
                             )
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_muted),
                         ),
                 )
@@ -610,7 +611,7 @@ pub fn render_update_modal(
         )
     } else {
         (
-            "Pembaruan Aplikasi".to_string(),
+            "Pembaruan aplikasi".to_string(),
             format!("Versi terpasang v{APP_VERSION}."),
         )
     };
@@ -628,12 +629,12 @@ pub fn render_update_modal(
                 .w_full()
                 .padding(12.0)
                 .gap(6.0)
-                .radius(8.0)
+                .radius(6.0)
                 .fill(t.bg_subtle)
                 .border(1.0, t.border)
                 .child(
                     text("Catatan rilis")
-                        .font(body_style(12.5, 600.0))
+                        .font(body_style(13.0, 600.0))
                         .color(t.text_muted),
                 )
                 .child(
@@ -651,7 +652,7 @@ pub fn render_update_modal(
         };
         body = body.child(
             text(security_note)
-                .font(body_style(12.5, 400.0))
+                .font(body_style(13.0, 400.0))
                 .color(t.text_muted)
                 .wrap(),
         );
@@ -684,7 +685,7 @@ pub fn render_update_modal(
     let mut footer = row().w_full().items_center().gap(8.0).child(spacer()).child(close_btn);
 
     if u.installed_pending_restart {
-        let restart_btn = Button::new("Mulai Ulang Sekarang")
+        let restart_btn = Button::new("Mulai ulang sekarang")
             .skin(primary_button_skin(t, k))
             .icon(&icons::REFRESH)
             .on_press(|s: &mut AppState| relaunch_now(s))

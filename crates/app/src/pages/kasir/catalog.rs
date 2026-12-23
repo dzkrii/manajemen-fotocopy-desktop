@@ -201,8 +201,8 @@ fn category_tab(
         .checked(active)
         .focusable(true)
         .press_on_return()
-        .px(10.0)
-        .py(5.0)
+        .min_h(32.0)
+        .px(14.0)
         .gap(6.0)
         .items_center()
         .radius(999.0)
@@ -287,8 +287,9 @@ fn quick_add_button(key: String, label: &str, service: Service, qty: f64, t: &Th
         .label(format!("Tambah {qty:.0} {}", service.name))
         .focusable(true)
         .press_on_return()
-        .px(8.0)
-        .py(3.0)
+        .min_h(30.0)
+        .px(10.0)
+        .center()
         .radius(6.0)
         .fill(t.bg_subtle)
         .hover_fill(t.accent_soft)
@@ -299,7 +300,7 @@ fn quick_add_button(key: String, label: &str, service: Service, qty: f64, t: &Th
         })
         .child(
             text(label)
-                .font(body_style(11.5, 600.0))
+                .font(body_style(12.0, 600.0))
                 .color(t.text_primary),
         )
 }
@@ -369,7 +370,7 @@ fn service_card(
         )
         .child(
             text(format!("/ {unit_text}"))
-                .font(body_style(11.5, 400.0))
+                .font(body_style(12.0, 400.0))
                 .color(t.text_muted),
         );
 
@@ -410,7 +411,7 @@ fn service_card(
         .child(top_row)
         .child(
             text(&service.name)
-                .font(body_style(13.5, 600.0))
+                .font(body_style(13.0, 600.0))
                 .color(t.text_primary)
                 .wrap(),
         )
@@ -576,13 +577,13 @@ fn transfer_tile(transfer_count: usize, t: &ThemeTokens) -> El {
         .child(top_row)
         .child(
             text("Transfer / BRILink")
-                .font(body_style(13.5, 700.0))
+                .font(body_style(13.0, 700.0))
                 .color(t.text_primary)
                 .wrap(),
         )
         .child(
             text("Transfer bank, tarik tunai, top up & tagihan")
-                .font(body_style(11.5, 500.0))
+                .font(body_style(12.0, 500.0))
                 .color(t.text_secondary)
                 .wrap(),
         )
@@ -606,15 +607,15 @@ fn transfer_tile(transfer_count: usize, t: &ThemeTokens) -> El {
             row()
                 .items_center()
                 .gap(4.0)
-                .px(8.0)
-                .py(3.0)
+                .min_h(30.0)
+                .px(10.0)
                 .radius(6.0)
                 .fill(t.success_soft)
                 .border(1.0, t.success_border)
                 .child(icon(&icons::PLUS, 11.0).color(t.success))
                 .child(
                     text("Tambah")
-                        .font(body_style(11.5, 600.0))
+                        .font(body_style(12.0, 600.0))
                         .color(t.success),
                 ),
         );

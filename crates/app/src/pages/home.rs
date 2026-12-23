@@ -174,13 +174,13 @@ fn app_tile(idx: usize, page: NavPage, cols: usize, t: &ThemeTokens) -> El {
                 .gap(4.0)
                 .child(
                     text(page.label())
-                        .font(TextStyle::new(14.5, 600.0))
+                        .font(TextStyle::new(14.0, 600.0))
                         .color(t.text_primary),
                 )
                 .child(
                     text(module_description(page))
                         .key(format!("home-{}-desc", page.slug()))
-                        .font(TextStyle::new(11.5, 400.0))
+                        .font(TextStyle::new(12.0, 400.0))
                         .color(t.text_muted),
                 ),
         )
@@ -208,9 +208,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
     let glow_ry = (win_h * 0.44).clamp(260.0, 460.0);
     let (glow_inner, glow_mid, glow_outer) = if is_dark {
         (
-            Color::srgb(0x2563eb).alpha(0.10),
-            Color::srgb(0x0d9488).alpha(0.045),
-            Color::srgb(0x2563eb).alpha(0.015),
+            t.accent.alpha(0.10),
+            t.accent.alpha(0.045),
+            t.accent.alpha(0.015),
         )
     } else {
         (
@@ -228,17 +228,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
         .gap(10.0)
         .child(
             el().size(48.0, 48.0)
-                .radius(14.0)
+                .radius(12.0)
                 .continuous_corners()
                 .center()
-                .fill(Color::srgb(0x1d4ed8))
-                .linear_gradient(
-                    3.0 * FRAC_PI_4,
-                    [
-                        (0.0, Color::srgb(0x3b82f6)),
-                        (1.0, Color::srgb(0x1d4ed8)),
-                    ],
-                )
+                .fill(t.accent_solid)
                 .border(1.0, Color::WHITE.alpha(if is_dark { 0.16 } else { 0.24 }))
                 .box_shadow(Shadow {
                     x: 0.0,
@@ -253,19 +246,19 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>, t: &ThemeTokens) -> El {
                     y: 4.0,
                     blur: 12.0,
                     spread: -1.0,
-                    color: Color::srgb(0x1d4ed8).alpha(if is_dark { 0.42 } else { 0.26 }),
+                    color: t.accent_solid.alpha(if is_dark { 0.42 } else { 0.26 }),
                     inset: false,
                 })
                 .child(
                     text("FC")
-                        .font(TextStyle::new(17.0, 800.0))
+                        .font(TextStyle::new(16.0, 700.0))
                         .color(Color::WHITE),
                 ),
         )
         .child(
             text(&s.store_name)
                 .key("home-store-name")
-                .font(TextStyle::new(26.0, 700.0))
+                .font(TextStyle::new(28.0, 700.0))
                 .color(t.text_primary)
                 .wrap(),
         )
@@ -386,11 +379,11 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
         .press_on_return()
         .focus_ring(2.0, 2.0, t.focus_ring)
         .focus_ring_radius(8.0)
-        .px(10.0)
-        .py(6.0)
+        .px(14.0)
+        .min_h(36.0)
         .gap(7.0)
         .items_center()
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .hover_fill(t.bg_hover)
         .press_fill(t.bg_active)
@@ -438,11 +431,11 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
                 .press_on_return()
                 .focus_ring(2.0, 2.0, t.focus_ring)
                 .focus_ring_radius(8.0)
-                .px(if show_switcher_labels { 10.0 } else { 8.0 })
-                .py(6.0)
+                .px(if show_switcher_labels { 12.0 } else { 10.0 })
+                .min_h(36.0)
                 .gap(6.0)
                 .items_center()
-                .radius(8.0)
+                .radius(6.0)
                 .fill(fill)
                 .hover_fill(hover_fill)
                 .press_fill(t.bg_active)
@@ -457,7 +450,7 @@ pub fn topbar(s: &AppState, win_w: f32, t: &ThemeTokens) -> El {
             if show_switcher_labels {
                 btn = btn.child(
                     text(page.label())
-                        .font(TextStyle::new(12.5, if active { 600.0 } else { 500.0 }))
+                        .font(TextStyle::new(13.0, if active { 600.0 } else { 500.0 }))
                         .color(fg),
                 );
             }

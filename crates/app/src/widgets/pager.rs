@@ -155,7 +155,7 @@ impl Pager {
                 .gap(12.0)
                 .child(
                     text(count_text)
-                        .font(TextStyle::new(12.5, 500.0))
+                        .font(TextStyle::new(13.0, 500.0))
                         .color(t.text_secondary),
                 )
                 .child(
@@ -165,7 +165,7 @@ impl Pager {
                         .child(prev_el)
                         .child(
                             text(page_text)
-                                .font(TextStyle::new(12.5, 600.0))
+                                .font(TextStyle::new(13.0, 600.0))
                                 .color(t.text_secondary),
                         )
                         .child(next_el),

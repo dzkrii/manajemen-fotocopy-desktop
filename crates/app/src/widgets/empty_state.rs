@@ -58,7 +58,7 @@ impl EmptyState {
             .gap(4.0)
             .child(
                 text(self.title)
-                    .font(TextStyle::new(13.5, 600.0))
+                    .font(TextStyle::new(13.0, 600.0))
                     .color(t.text_secondary)
                     .wrap(),
             );

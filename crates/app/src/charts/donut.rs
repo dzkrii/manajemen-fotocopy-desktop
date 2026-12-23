@@ -775,7 +775,7 @@ impl<'a> DonutChart<'a> {
                 text(top_str)
                     .key(format!("{}-center-top", self.key))
                     .font(if active.is_some() {
-                        TextStyle::new(18.0, 700.0).features("'tnum' 1")
+                        TextStyle::new(20.0, 700.0).features("'tnum' 1")
                     } else {
                         TextStyle::new(11.0, 500.0)
                     })
@@ -790,9 +790,9 @@ impl<'a> DonutChart<'a> {
                 text(bottom_str)
                     .key(format!("{}-center-bottom", self.key))
                     .font(if active.is_some() {
-                        TextStyle::new(11.5, 500.0)
+                        TextStyle::new(12.0, 500.0)
                     } else {
-                        TextStyle::new(11.5, 700.0).features("'tnum' 1")
+                        TextStyle::new(12.0, 700.0).features("'tnum' 1")
                     })
                     .color(if active.is_some() {
                         self.tokens.text_secondary

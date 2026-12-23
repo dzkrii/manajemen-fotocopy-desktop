@@ -160,7 +160,7 @@ pub fn stat_tile(cfg: StatTileConfig<'_>, t: &ThemeTokens, k: &Kit) -> El {
                 .child(
                     el().grow(1.0).min_w(0.0).child(
                         text(cfg.delta_label)
-                            .font(body_style(11.5, 400.0))
+                            .font(body_style(12.0, 400.0))
                             .color(t.text_secondary)
                             .wrap(),
                     ),
@@ -188,7 +188,7 @@ pub fn stat_tile(cfg: StatTileConfig<'_>, t: &ThemeTokens, k: &Kit) -> El {
         .child(
             text(cfg.value)
                 .key(format!("{}-value", cfg.key))
-                .font(TextStyle::new(22.0, 700.0).features("'tnum' 1"))
+                .font(TextStyle::new(20.0, 700.0).features("'tnum' 1"))
                 .color(t.text_primary)
                 .wrap(),
         )
@@ -219,7 +219,7 @@ pub fn stat_tile(cfg: StatTileConfig<'_>, t: &ThemeTokens, k: &Kit) -> El {
                 .focusable(true)
                 .press_on_return()
                 .cursor(Cursor::Pointer)
-                .pt(2.0)
+                .min_h(28.0)
                 .gap(4.0)
                 .items_center()
                 .on_press(move |s: &mut AppState, tx: &mut Tx| {
@@ -230,7 +230,7 @@ pub fn stat_tile(cfg: StatTileConfig<'_>, t: &ThemeTokens, k: &Kit) -> El {
                 })
                 .child(
                     text(toggle_label)
-                        .font(body_style(11.5, 500.0))
+                        .font(body_style(12.0, 500.0))
                         .color(t.text_secondary),
                 )
                 .child(icon(&icons::CHEVRON_DOWN, 12.0).color(t.text_muted)),
@@ -384,7 +384,7 @@ pub fn mini_toggle<const N: usize>(
         .label(aria_label)
         .padding(3.0)
         .gap(3.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.tactile_well)
         .border(1.0, t.border);
 
@@ -397,8 +397,9 @@ pub fn mini_toggle<const N: usize>(
             .focusable(true)
             .press_on_return()
             .cursor(Cursor::Pointer)
-            .px(10.0)
-            .py(5.0)
+            .min_h(32.0)
+            .px(14.0)
+            .items_center()
             .radius(6.0)
             .fill(if active {
                 t.tactile_raised
@@ -725,7 +726,7 @@ pub fn trend_chart(
         .gap(8.0)
         .child(
             text(&data[0].label)
-                .font(body_style(11.5, 400.0))
+                .font(body_style(12.0, 400.0))
                 .color(t.text_muted),
         )
         .child(
@@ -734,7 +735,7 @@ pub fn trend_chart(
             } else {
                 ""
             })
-            .font(body_style(11.5, 400.0))
+            .font(body_style(12.0, 400.0))
             .color(t.text_muted),
         );
 
@@ -781,12 +782,12 @@ pub fn trend_chart(
                 .border(1.0, t.border)
                 .child(
                     text(&p.label)
-                        .font(body_style(12.5, 600.0))
+                        .font(body_style(13.0, 600.0))
                         .color(t.text_primary),
                 )
                 .child(
                     text(format!("· {}", format_value(p.value)))
-                        .font(TextStyle::new(12.5, 600.0).features("'tnum' 1"))
+                        .font(TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                         .color(t.text_primary),
                 );
             if let Some(cmp) = p.comparison.filter(|v| v.is_finite()) {
@@ -806,7 +807,7 @@ pub fn trend_chart(
             .py(4.0)
             .child(
                 text("Arahkan penunjuk atau fokus ke grafik untuk melihat nilai.")
-                    .font(body_style(12.5, 400.0))
+                    .font(body_style(13.0, 400.0))
                     .color(t.text_muted),
             ),
     };
@@ -834,7 +835,7 @@ pub fn trend_chart(
             .role("table")
             .label("Tabel data tren omzet")
             .w_full()
-            .radius(8.0)
+            .radius(6.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border);
 
@@ -888,14 +889,14 @@ pub fn trend_chart(
                 .child(
                     el().grow(1.0).min_w(0.0).child(
                         text(&point.label)
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_primary),
                     ),
                 )
                 .child(
                     el().w(140.0).child(
                         text(format_value(point.value))
-                            .font(TextStyle::new(12.5, 500.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                             .color(t.text_secondary),
                     ),
                 );
@@ -908,7 +909,7 @@ pub fn trend_chart(
                 r = r.child(
                     el().w(160.0).child(
                         text(cmp_str)
-                            .font(TextStyle::new(12.5, 400.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 400.0).features("'tnum' 1"))
                             .color(t.text_muted),
                     ),
                 );
@@ -1055,7 +1056,7 @@ pub fn bar_list(
             .role("table")
             .label(format!("Tabel {aria_label}"))
             .w_full()
-            .radius(8.0)
+            .radius(6.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border)
             .child(
@@ -1095,13 +1096,13 @@ pub fn bar_list(
                     )
                     .child(
                         text(&item.label)
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_primary)
                             .truncate(),
                     )
                     .child(
                         text(format_value(item.value))
-                            .font(TextStyle::new(12.5, 500.0).features("'tnum' 1"))
+                            .font(TextStyle::new(13.0, 500.0).features("'tnum' 1"))
                             .color(t.text_secondary)
                             .single_line(),
                     ),
@@ -1134,11 +1135,11 @@ pub fn disclosure_toggle(
         .cursor(Cursor::Pointer)
         .gap(6.0)
         .items_center()
-        .py(2.0)
+        .min_h(30.0)
         .on_press(on_press)
         .child(
             text(label)
-                .font(body_style(12.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.text_secondary),
         )
         .child(icon(&icons::CHEVRON_DOWN, 14.0).color(t.text_muted))
@@ -1155,7 +1156,7 @@ pub fn heatmap_data_table(
         .role("table")
         .label("Tabel jam sibuk transaksi per hari dan jam")
         .w_full()
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .border(1.0, t.border);
 
@@ -1169,21 +1170,21 @@ pub fn heatmap_data_table(
         .child(
             el().w(66.0).child(
                 text("Hari")
-                    .font(body_style(11.5, 600.0))
+                    .font(body_style(12.0, 600.0))
                     .color(t.text_primary),
             ),
         )
         .child(
             el().grow(1.0).min_w(0.0).child(
                 text("Jam aktif (WIB)")
-                    .font(body_style(11.5, 600.0))
+                    .font(body_style(12.0, 600.0))
                     .color(t.text_primary),
             ),
         )
         .child(
             el().w(72.0).child(
                 text("Total")
-                    .font(body_style(11.5, 600.0))
+                    .font(body_style(12.0, 600.0))
                     .color(t.text_primary),
             ),
         );
@@ -1230,7 +1231,7 @@ pub fn heatmap_data_table(
                 .child(
                     el().grow(1.0).min_w(0.0).child(
                         text(hours_summary)
-                            .font(TextStyle::new(11.5, 400.0).features("'tnum' 1"))
+                            .font(TextStyle::new(12.0, 400.0).features("'tnum' 1"))
                             .color(t.text_secondary)
                             .wrap(),
                     ),

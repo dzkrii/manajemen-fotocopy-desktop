@@ -1,23 +1,22 @@
-//! Halaman Pengaturan, komponen `ThemeSelectorCard`, serta integrasi Info Toko, Pencadangan,
-//! dan status Google Drive ke `Backend`.
+//! Halaman Pengaturan, komponen `ThemeSelectorCard`, serta integrasi Info Toko dan Pencadangan
+//! ke `Backend`.
 
 use std::path::PathBuf;
 
 use chrono::Local;
 use fotocopy_core::Host;
 use fotocopy_core::backup::{BackupFile, BackupInfo};
-use fotocopy_core::google::GoogleStatus;
 use fotocopy_core::settings::{Settings, SettingsInput};
 use rune::tok::motion;
 use rune::{
     ColorScheme, Cx, El, KeyEvent, TextEdit, Tx, col, el, icon, row, spacer, text,
 };
-use rune_kit::{Badge, BadgeVariant, Button, Callout, CalloutVariant, Field, Kit, TextArea, TextInput};
+use rune_kit::{Badge, BadgeVariant, Button, Field, Kit, TextArea, TextInput};
 
 use crate::backend::UiError;
 use crate::format::{format_bytes, format_date_time};
 use crate::host::DesktopHost;
-use crate::pages::{body_style, info_row, page_header, section_card};
+use crate::pages::{body_style, page_header, section_card};
 use crate::theme::{
     DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, ThemeDefinition, ThemeKind, ThemePreference,
     ThemePreviewPalette, ThemeTokens, get_theme_definition, get_themes_by_kind,
@@ -54,12 +53,6 @@ pub struct PengaturanState {
     pub last_backup_action: Option<(String, BackupInfo)>,
     pub export_path_override: Option<PathBuf>,
     pub import_path_override: Option<PathBuf>,
-
-    // Google Drive (status + masuk/keluar)
-    pub google_status: Option<GoogleStatus>,
-    pub loading_google: bool,
-    pub google_error: Option<UiError>,
-    pub google_auth_busy: bool,
 }
 
 impl Default for PengaturanState {
@@ -85,11 +78,6 @@ impl Default for PengaturanState {
             last_backup_action: None,
             export_path_override: None,
             import_path_override: None,
-
-            google_status: None,
-            loading_google: false,
-            google_error: None,
-            google_auth_busy: false,
         }
     }
 }
@@ -115,11 +103,10 @@ pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
-/// Memuat pengaturan toko, daftar cadangan lokal, dan status Google Drive saat halaman dibuka.
+/// Memuat pengaturan toko, dan daftar cadangan lokal saat halaman dibuka.
 pub fn on_enter(s: &mut AppState) {
     load_settings(s);
     load_backups(s);
-    load_google_status(s);
 }
 
 /// Memuat pengaturan informasi toko dari `Backend::settings_get`.
@@ -276,7 +263,7 @@ pub fn export_backup(s: &mut AppState) {
     }
     s.pengaturan.exporting = true;
     let override_path = s.pengaturan.export_path_override.take();
-    let suggested_name = format!("fotocopy-backup-{}.db", Local::now().format("%Y%m%d-%H%M"));
+    let suggested_name = format!("fotocopy-cadangan-{}.db", Local::now().format("%Y%m%d-%H%M"));
 
     let started = app_ctx::run_job(
         s,
@@ -376,98 +363,6 @@ pub fn confirm_import_backup(s: &mut AppState) {
     if !started {
         s.pengaturan.importing = false;
         s.pengaturan.confirm_import_open = false;
-    }
-}
-
-/// Memuat status koneksi Google Drive melalui `Backend::google_status`.
-pub fn load_google_status(s: &mut AppState) {
-    if s.backend.is_none() {
-        return;
-    }
-    s.pengaturan.loading_google = true;
-    s.pengaturan.google_error = None;
-
-    let started = app_ctx::run_job(
-        s,
-        "pengaturan.google_status",
-        |b| b.google_status(),
-        |s, _tx, res| {
-            s.pengaturan.loading_google = false;
-            match res {
-                Ok(status) => {
-                    s.pengaturan.google_status = Some(status);
-                }
-                Err(err) => {
-                    s.pengaturan.google_error = Some(err);
-                }
-            }
-            true
-        },
-    );
-    if !started {
-        s.pengaturan.loading_google = false;
-    }
-}
-
-/// Memulai proses masuk OAuth Google Drive di thread latar (`run_background`).
-pub fn sign_in_google(s: &mut AppState) {
-    if s.pengaturan.google_auth_busy || s.pengaturan.any_backup_busy() || s.backend.is_none() {
-        return;
-    }
-    s.pengaturan.google_auth_busy = true;
-    s.pengaturan.google_error = None;
-
-    let started = app_ctx::run_job(
-        s,
-        "pengaturan.google_auth",
-        |b| b.google_sign_in(),
-        |s, tx, res| {
-            s.pengaturan.google_auth_busy = false;
-            match res {
-                Ok(status) => {
-                    let email = status.email.clone();
-                    s.pengaturan.google_status = Some(status);
-                    s.toasts.success("Berhasil masuk ke Google Drive", email, tx);
-                }
-                Err(err) => {
-                    app_ctx::toast_error(s, tx, "Gagal masuk dengan Google", &err);
-                }
-            }
-            true
-        },
-    );
-    if !started {
-        s.pengaturan.google_auth_busy = false;
-    }
-}
-
-/// Keluar dari akun Google Drive di thread latar (`run_background`).
-pub fn sign_out_google(s: &mut AppState) {
-    if s.pengaturan.google_auth_busy || s.pengaturan.any_backup_busy() || s.backend.is_none() {
-        return;
-    }
-    s.pengaturan.google_auth_busy = true;
-
-    let started = app_ctx::run_job(
-        s,
-        "pengaturan.google_auth",
-        |b| b.google_sign_out(),
-        |s, tx, res| {
-            s.pengaturan.google_auth_busy = false;
-            match res {
-                Ok(status) => {
-                    s.pengaturan.google_status = Some(status);
-                    s.toasts.info("Keluar dari Google Drive", None, tx);
-                }
-                Err(err) => {
-                    app_ctx::toast_error(s, tx, "Gagal keluar dari Google Drive", &err);
-                }
-            }
-            true
-        },
-    );
-    if !started {
-        s.pengaturan.google_auth_busy = false;
     }
 }
 
@@ -605,7 +500,7 @@ fn theme_option_card(def: ThemeDefinition, selected: bool, t: &ThemeTokens) -> E
         .min_w(0.0)
         .padding(12.0)
         .gap(10.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(if selected { t.bg_active } else { t.bg_subtle })
         .hover_fill(if selected { t.bg_active } else { t.bg_hover })
         .press_fill(t.bg_active)
@@ -635,7 +530,7 @@ fn theme_option_card(def: ThemeDefinition, selected: bool, t: &ThemeTokens) -> E
                 )
                 .child(
                     text(def.description)
-                        .font(body_style(12.5, 400.0))
+                        .font(body_style(13.0, 400.0))
                         .color(t.text_muted)
                         .wrap(),
                 ),
@@ -676,7 +571,7 @@ pub fn theme_selector_card(s: &AppState, cx_dark: bool, t: &ThemeTokens, k: &Kit
         .padding(12.0)
         .gap(14.0)
         .items_center()
-        .radius(8.0)
+        .radius(6.0)
         .fill(if system_selected { t.bg_active } else { t.bg_subtle })
         .hover_fill(if system_selected { t.bg_active } else { t.bg_hover })
         .press_fill(t.bg_active)
@@ -715,7 +610,7 @@ pub fn theme_selector_card(s: &AppState, cx_dark: bool, t: &ThemeTokens, k: &Kit
                     text(format!(
                         "Otomatis menyesuaikan mode perangkat (saat ini: {system_target_name})."
                     ))
-                    .font(body_style(12.5, 400.0))
+                    .font(body_style(13.0, 400.0))
                     .color(t.text_muted)
                     .wrap(),
                 ),
@@ -784,12 +679,12 @@ pub fn theme_selector_card(s: &AppState, cx_dark: bool, t: &ThemeTokens, k: &Kit
                         .gap(4.0)
                         .child(
                             text("Tampilan")
-                                .font(body_style(17.0, 700.0))
+                                .font(body_style(16.0, 700.0))
                                 .color(t.text_primary),
                         )
                         .child(
                             text("Pilih tema tampilan aplikasi. Perubahan langsung aktif tanpa memuat ulang.")
-                                .font(body_style(13.5, 400.0))
+                                .font(body_style(13.0, 400.0))
                                 .color(t.text_secondary)
                                 .wrap(),
                         ),
@@ -819,12 +714,12 @@ fn loading_box(key: &str, message: &str, t: &ThemeTokens) -> El {
         .w_full()
         .padding(20.0)
         .center()
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .border(1.0, t.border)
         .child(
             text(message)
-                .font(body_style(13.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.text_muted),
         )
 }
@@ -844,13 +739,13 @@ fn store_info_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                 .min_w(0.0)
                 .gap(4.0)
                 .child(
-                    text("Informasi Toko")
-                        .font(body_style(17.0, 700.0))
+                    text("Informasi toko")
+                        .font(body_style(16.0, 700.0))
                         .color(t.text_primary),
                 )
                 .child(
                     text("Ditampilkan pada bilah navigasi dan identitas aplikasi kasir.")
-                        .font(body_style(13.5, 400.0))
+                        .font(body_style(13.0, 400.0))
                         .color(t.text_secondary)
                         .wrap(),
                 ),
@@ -980,7 +875,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
     let backup_now_btn = Button::new(if p.backing_up_now {
         "Mencadangkan…"
     } else {
-        "Buat backup sekarang"
+        "Buat cadangan sekarang"
     })
     .skin(secondary_button_skin(t, k))
     .icon(&icons::DATABASE)
@@ -1007,8 +902,8 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                                 .gap(8.0)
                                 .items_center()
                                 .child(
-                                    text("Pencadangan Lokal")
-                                        .font(body_style(17.0, 700.0))
+                                    text("Pencadangan lokal")
+                                        .font(body_style(16.0, 700.0))
                                         .color(t.text_primary),
                                 )
                                 .child(
@@ -1019,7 +914,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                         )
                         .child(
                             text("Simpan atau pulihkan database SQLite, serta kelola hingga 14 cadangan otomatis terbaru.")
-                                .font(body_style(13.5, 400.0))
+                                .font(body_style(13.0, 400.0))
                                 .color(t.text_secondary)
                                 .wrap(),
                         ),
@@ -1036,7 +931,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
         )
         .child(
             text("Saat memulihkan dari file, seluruh data saat ini diganti dan sistem membuat cadangan pengaman otomatis terlebih dahulu.")
-                .font(body_style(12.5, 400.0))
+                .font(body_style(13.0, 400.0))
                 .color(t.text_muted)
                 .wrap(),
         );
@@ -1048,7 +943,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                 .w_full()
                 .padding(12.0)
                 .gap(4.0)
-                .radius(8.0)
+                .radius(6.0)
                 .fill(t.bg_subtle)
                 .border(1.0, t.border)
                 .child(
@@ -1091,7 +986,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
             t,
         ));
     } else if p.backups.is_empty() {
-        let empty_action = Button::new("Buat backup sekarang")
+        let empty_action = Button::new("Buat cadangan sekarang")
             .skin(secondary_button_skin(t, k))
             .icon(&icons::DATABASE)
             .disabled(busy)
@@ -1102,7 +997,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
             EmptyState::new("Belum ada cadangan lokal")
                 .key("pengaturan-backups-empty")
                 .description(
-                    "Pilih \"Buat backup sekarang\" untuk membuat salinan database lokal pertama.",
+                    "Pilih \"Buat cadangan sekarang\" untuk membuat salinan database lokal pertama.",
                 )
                 .action(empty_action)
                 .build(t),
@@ -1121,7 +1016,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                     .items_center()
                     .gap(12.0)
                     .padding(12.0)
-                    .radius(8.0)
+                    .radius(6.0)
                     .fill(t.bg_subtle)
                     .border(1.0, t.border)
                     .child(
@@ -1131,7 +1026,7 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
                             .gap(2.0)
                             .child(
                                 text(&b.name)
-                                    .font(body_style(13.5, 600.0))
+                                    .font(body_style(13.0, 600.0))
                                     .color(t.text_primary)
                                     .truncate(),
                             )
@@ -1160,130 +1055,6 @@ fn backup_section_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
         {
             card = card.child(pager);
         }
-    }
-
-    card
-}
-
-fn google_drive_card(s: &AppState, t: &ThemeTokens, k: &Kit) -> El {
-    let p = &s.pengaturan;
-    let status_badge = match &p.google_status {
-        Some(st) if !st.configured => Badge::new("Belum aktif").variant(BadgeVariant::Neutral),
-        Some(st) if st.signed_in => Badge::new("Terhubung").variant(BadgeVariant::Success),
-        Some(_) => Badge::new("Belum masuk").variant(BadgeVariant::Neutral),
-        None => Badge::new("Memeriksa…").variant(BadgeVariant::Neutral),
-    };
-
-    let mut card = section_card(t, k)
-        .key("pengaturan-google-card")
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(
-                            text("Cadangan Google Drive")
-                                .font(body_style(17.0, 700.0))
-                                .color(t.text_primary),
-                        )
-                        .child(
-                            text("Status koneksi akun Google Drive untuk pencadangan cloud otomatis.")
-                                .font(body_style(13.5, 400.0))
-                                .color(t.text_secondary)
-                                .wrap(),
-                        ),
-                )
-                .child(status_badge.build(k)),
-        );
-
-    if let Some(err) = &p.google_error {
-        card = card.child(
-            app_ctx::error_banner(
-                "pengaturan-google-error",
-                "Gagal memeriksa status Google Drive",
-                err,
-            )
-            .on_retry(|s: &mut AppState| load_google_status(s))
-            .build(t, k),
-        );
-    } else if p.loading_google && p.google_status.is_none() {
-        card = card.child(loading_box(
-            "pengaturan-google-loading",
-            "Memeriksa status Google Drive…",
-            t,
-        ));
-    } else if let Some(st) = &p.google_status {
-        if !st.configured {
-            let disabled_btn = Button::new("Masuk dengan Google")
-                .skin(secondary_button_skin(t, k))
-                .icon(&icons::CLOUD)
-                .disabled(true)
-                .build(k)
-                .key("pengaturan-google-signin-disabled");
-            card = card
-                .child(
-                    Callout::new()
-                        .variant(CalloutVariant::Info)
-                        .title("Fitur belum aktif di versi ini")
-                        .description("Cadangan Google Drive belum dikonfigurasi pada pemasangan ini. Anda tetap dapat membuat dan mengekspor cadangan lokal di atas.")
-                        .build(k),
-                )
-                .child(row().w_full().child(disabled_btn));
-        } else if !st.signed_in {
-            let signin_label = if p.google_auth_busy {
-                "Menunggu persetujuan di browser…"
-            } else {
-                "Masuk dengan Google"
-            };
-            let signin_btn = Button::new(signin_label)
-                .skin(secondary_button_skin(t, k))
-                .icon(&icons::CLOUD)
-                .disabled(p.google_auth_busy || p.any_backup_busy())
-                .on_press(|s: &mut AppState| sign_in_google(s))
-                .build(k)
-                .key("pengaturan-google-signin-btn");
-            card = card.child(row().w_full().child(signin_btn));
-        } else {
-            let signout_label = if p.google_auth_busy {
-                "Keluar…"
-            } else {
-                "Keluar"
-            };
-            let signout_btn = Button::new(signout_label)
-                .skin(secondary_button_skin(t, k))
-                .icon(&icons::LOGOUT)
-                .disabled(p.google_auth_busy || p.any_backup_busy())
-                .on_press(|s: &mut AppState| sign_out_google(s))
-                .build(k)
-                .key("pengaturan-google-signout-btn");
-            card = card
-                .child(info_row(
-                    "Akun terhubung",
-                    st.email.as_deref().unwrap_or("Akun Google"),
-                    t,
-                ))
-                .child(info_row(
-                    "Cadangan otomatis harian",
-                    if st.auto_backup { "Aktif" } else { "Nonaktif" },
-                    t,
-                ));
-            if let Some(last_at) = &st.last_cloud_backup_at {
-                card = card.child(info_row("Cadangan cloud terakhir", &format_date_time(last_at), t));
-            }
-            card = card.child(row().w_full().justify_end().child(signout_btn));
-        }
-    } else {
-        card = card.child(loading_box(
-            "pengaturan-google-idle",
-            "Status Google Drive belum dimuat.",
-            t,
-        ));
     }
 
     card
@@ -1351,7 +1122,6 @@ pub fn view(
         .child(theme_selector_card(s, cx_dark, t, k))
         .child(store_info_card(s, t, k))
         .child(backup_section_card(s, t, k))
-        .child(google_drive_card(s, t, k))
         .child(crate::update_ui::pengaturan_update_card(s, t, k))
 }
 
@@ -1379,7 +1149,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!(
-            "timeout menunggu kondisi state pada test headless: loading_settings={}, settings_loaded={}, settings_error={:?}, loading_backups={}, backups_len={}, backing_up_now={}, exporting={}, importing={}, google_status_some={}, google_error={:?}, form_error={:?}, store_name={:?}",
+            "timeout menunggu kondisi state pada test headless: loading_settings={}, settings_loaded={}, settings_error={:?}, loading_backups={}, backups_len={}, backing_up_now={}, exporting={}, importing={}, form_error={:?}, store_name={:?}",
             rt.state.pengaturan.loading_settings,
             rt.state.pengaturan.settings_loaded,
             rt.state.pengaturan.settings_error,
@@ -1388,8 +1158,6 @@ mod tests {
             rt.state.pengaturan.backing_up_now,
             rt.state.pengaturan.exporting,
             rt.state.pengaturan.importing,
-            rt.state.pengaturan.google_status.is_some(),
-            rt.state.pengaturan.google_error,
             rt.state.pengaturan.form_error,
             rt.state.store_name,
         );
@@ -1415,11 +1183,10 @@ mod tests {
         wait_until(&mut rt, |s| {
             s.pengaturan.settings_loaded
                 && !s.pengaturan.loading_backups
-                && s.pengaturan.google_status.is_some()
         });
         assert_eq!(rt.state.pengaturan.store_name.text, "Toko Fotocopy");
         assert!(rt.find("pengaturan-store-name").is_some());
-        assert!(rt.find("pengaturan-google-card").is_some());
+        assert!(rt.find("pengaturan-google-card").is_none());
 
         // Validasi nama kosong tidak memanggil backend.
         rt.update(|s, _| {

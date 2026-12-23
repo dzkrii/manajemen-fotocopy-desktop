@@ -66,12 +66,12 @@ fn loading_box(key: &str, message: &str, t: &ThemeTokens) -> El {
         .w_full()
         .padding(24.0)
         .center()
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .border(1.0, t.border)
         .child(
             text(message)
-                .font(body_style(13.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.text_muted),
         )
 }
@@ -221,7 +221,7 @@ fn filter_card(
             text(err)
                 .key("riwayat-range-error")
                 .role("alert")
-                .font(body_style(12.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.danger)
                 .wrap(),
         );
@@ -300,7 +300,7 @@ fn transactions_card(s: &AppState, narrow: bool, t: &ThemeTokens, k: &Kit) -> El
             text("Memuat…")
                 .key("riwayat-reloading-status")
                 .role("status")
-                .font(body_style(12.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.text_muted),
         );
     }
@@ -320,7 +320,7 @@ fn transactions_card(s: &AppState, narrow: bool, t: &ThemeTokens, k: &Kit) -> El
                 .items_center()
                 .gap(12.0)
                 .child(
-                    text("Daftar Transaksi")
+                    text("Daftar transaksi")
                         .font(body_style(16.0, 700.0))
                         .color(t.text_primary),
                 )
@@ -591,8 +591,8 @@ fn transactions_card(s: &AppState, narrow: bool, t: &ThemeTokens, k: &Kit) -> El
     card = card.child(
         col()
             .w_full()
-            .radius(8.0)
-            .clip_rounded(8.0)
+            .radius(6.0)
+            .clip_rounded(6.0)
             .border(1.0, t.border)
             .child(table_el),
     );
@@ -689,7 +689,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                     )
                     .child(
                         text(format_date_time(&trx.created_at))
-                            .font(body_style(12.5, 400.0))
+                            .font(body_style(13.0, 400.0))
                             .color(t.text_muted),
                     ),
             )
@@ -713,7 +713,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
             .w_full()
             .px(14.0)
             .py(6.0)
-            .radius(8.0)
+            .radius(6.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border)
             .child(info_row("Pelanggan", customer_display(trx), t))
@@ -731,21 +731,21 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
         if !items.is_empty() || !is_transfer_trx {
             let mut items_section = col().w_full().gap(8.0).child(
                 text("Daftar layanan")
-                    .font(body_style(13.5, 600.0))
+                    .font(body_style(13.0, 600.0))
                     .color(t.text_secondary),
             );
 
             if items.is_empty() {
                 items_section = items_section.child(
                     text("Rincian item tidak tersedia.")
-                        .font(body_style(12.5, 400.0))
+                        .font(body_style(13.0, 400.0))
                         .color(t.text_muted),
                 );
             } else {
                 let item_rows = col()
                     .key("riwayat-detail-items")
                     .w_full()
-                    .radius(8.0)
+                    .radius(6.0)
                     .fill(t.bg_subtle)
                     .border(1.0, t.border)
                     .children(items.iter().enumerate().map(|(idx, item)| {
@@ -767,7 +767,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                                 .gap(2.0)
                                 .child(
                                     text(&item.name_snapshot)
-                                        .font(body_style(13.5, 600.0))
+                                        .font(body_style(13.0, 600.0))
                                         .color(t.text_primary)
                                         .wrap(),
                                 )
@@ -784,7 +784,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                         )
                         .child(
                             text(format_rupiah_i64(item.subtotal))
-                                .font(body_style(13.5, 600.0))
+                                .font(body_style(13.0, 600.0))
                                 .color(t.text_primary),
                         )
                     }));
@@ -800,21 +800,21 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                 .gap(8.0)
                 .child(
                     text("Transfer")
-                        .font(body_style(13.5, 600.0))
+                        .font(body_style(13.0, 600.0))
                         .color(t.text_secondary),
                 );
 
             if transfers.is_empty() {
                 transfers_section = transfers_section.child(
                     text("Rincian entri transfer tidak tersedia.")
-                        .font(body_style(12.5, 400.0))
+                        .font(body_style(13.0, 400.0))
                         .color(t.text_muted),
                 );
             } else {
                 let transfer_rows = col()
                     .key("riwayat-detail-transfers")
                     .w_full()
-                    .radius(8.0)
+                    .radius(6.0)
                     .fill(t.bg_subtle)
                     .border(1.0, t.border)
                     .children(transfers.iter().enumerate().map(|(idx, entry)| {
@@ -835,7 +835,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                             .gap(2.0)
                             .child(
                                 text(transfer_kind_label(&entry.kind))
-                                    .font(body_style(13.5, 600.0))
+                                    .font(body_style(13.0, 600.0))
                                     .color(t.text_primary),
                             )
                             .child(
@@ -863,7 +863,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                         }
                         r.child(left).child(
                             text(format_rupiah_i64(entry.amount.saturating_add(entry.fee)))
-                                .font(body_style(13.5, 600.0))
+                                .font(body_style(13.0, 600.0))
                                 .color(t.text_primary),
                         )
                     }));
@@ -895,12 +895,12 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                 .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
                 .child(
                     text("Pendapatan toko")
-                        .font(body_style(13.5, 600.0))
+                        .font(body_style(13.0, 600.0))
                         .color(t.text_primary),
                 )
                 .child(
                     text(format_rupiah_i64(store_revenue))
-                        .font(body_style(13.5, 700.0))
+                        .font(body_style(13.0, 700.0))
                         .color(t.success),
                 );
 
@@ -909,7 +909,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                 .w_full()
                 .px(14.0)
                 .py(6.0)
-                .radius(8.0)
+                .radius(6.0)
                 .fill(t.bg_subtle)
                 .border(1.0, t.border)
                 .child(info_row(
@@ -941,7 +941,7 @@ fn detail_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) 
                 .w_full()
                 .px(14.0)
                 .py(6.0)
-                .radius(8.0)
+                .radius(6.0)
                 .fill(t.bg_subtle)
                 .border(1.0, t.border)
                 .child(info_row("Total", &format_rupiah_i64(trx.total), t))

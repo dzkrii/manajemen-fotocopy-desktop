@@ -203,7 +203,7 @@ impl ConfirmDialog {
                 .gap(12.0)
                 .child(
                     text(self.message)
-                        .font(TextStyle::new(13.5, 400.0))
+                        .font(TextStyle::new(13.0, 400.0))
                         .color(t.text_secondary)
                         .wrap(),
                 )

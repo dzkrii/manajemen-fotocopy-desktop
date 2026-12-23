@@ -277,12 +277,12 @@ pub(crate) fn info_row(label: &str, value: &str, t: &ThemeTokens) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
         .child(
             text(label)
-                .font(body_style(13.5, 500.0))
+                .font(body_style(13.0, 500.0))
                 .color(t.text_secondary),
         )
         .child(
             text(value)
-                .font(body_style(13.5, 600.0))
+                .font(body_style(13.0, 600.0))
                 .color(t.text_primary),
         )
 }
@@ -298,7 +298,7 @@ pub(crate) fn summary_tile(title: &str, value: &str, hint: &str, t: &ThemeTokens
         .border(1.0, t.border)
         .child(
             text(title)
-                .font(body_style(12.5, 600.0))
+                .font(body_style(13.0, 600.0))
                 .color(t.text_muted),
         )
         .child(

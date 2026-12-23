@@ -119,7 +119,7 @@ pub fn build_donut_legend(
             )
             .child(
                 text(val_text)
-                    .font(TextStyle::new(12.5, 600.0).features("'tnum' 1"))
+                    .font(TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                     .color(val_color)
                     .single_line(),
             )
@@ -152,7 +152,7 @@ pub fn build_heat_scale_legend(key: &str, tokens: &ThemeTokens) -> El {
         .gap(4.0)
         .child(
             text("Lebih sedikit")
-                .font(TextStyle::new(11.5, 400.0))
+                .font(TextStyle::new(12.0, 400.0))
                 .color(tokens.text_secondary),
         );
 
@@ -170,7 +170,7 @@ pub fn build_heat_scale_legend(key: &str, tokens: &ThemeTokens) -> El {
 
     scale.child(
         text("Lebih banyak")
-            .font(TextStyle::new(11.5, 400.0))
+            .font(TextStyle::new(12.0, 400.0))
             .color(tokens.text_secondary),
     )
 }

@@ -43,7 +43,7 @@ pub(super) fn view(
         .padding(12.0)
         .gap(12.0)
         .items_center()
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.success_soft)
         .border(1.0, t.success_border)
         .child(
@@ -60,7 +60,7 @@ pub(super) fn view(
                 .gap(2.0)
                 .child(
                     text("Pembayaran diterima")
-                        .font(body_style(14.5, 700.0))
+                        .font(body_style(14.0, 700.0))
                         .color(t.text_primary),
                 )
                 .child(
@@ -82,7 +82,7 @@ pub(super) fn view(
             .w_full()
             .padding(10.0)
             .gap(4.0)
-            .radius(8.0)
+            .radius(6.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border);
 
@@ -94,12 +94,12 @@ pub(super) fn view(
                     .gap(12.0)
                     .child(
                         text("Pelanggan")
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_muted),
                     )
                     .child(
                         text(name)
-                            .font(body_style(12.5, 600.0))
+                            .font(body_style(13.0, 600.0))
                             .color(t.text_primary)
                             .wrap(),
                     ),
@@ -113,12 +113,12 @@ pub(super) fn view(
                     .gap(12.0)
                     .child(
                         text("Catatan")
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_muted),
                     )
                     .child(
                         text(note)
-                            .font(body_style(12.5, 500.0))
+                            .font(body_style(13.0, 500.0))
                             .color(t.text_primary)
                             .wrap(),
                     ),
@@ -157,7 +157,7 @@ pub(super) fn view(
                                         unit_label(&item.unit_snapshot).to_lowercase(),
                                         format_rupiah_i64(item.unit_price),
                                     ))
-                                    .font(body_style(11.5, 400.0))
+                                    .font(body_style(12.0, 400.0))
                                     .color(t.text_muted),
                                 ),
                         )
@@ -187,7 +187,7 @@ pub(super) fn view(
                             format_rupiah_i64(tr.amount),
                             format_rupiah_i64(tr.fee),
                         ))
-                        .font(body_style(11.5, 400.0))
+                        .font(body_style(12.0, 400.0))
                         .color(t.text_muted),
                     );
                 if let Some(note) = tr.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -220,7 +220,7 @@ pub(super) fn view(
             .scroll(ScrollSpec::default())
             .gap(8.0)
             .padding(10.0)
-            .radius(8.0)
+            .radius(6.0)
             .fill(t.bg_subtle)
             .border(1.0, t.border)
             .children(entries);
@@ -233,7 +233,7 @@ pub(super) fn view(
         .w_full()
         .padding(12.0)
         .gap(6.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(t.bg_subtle)
         .border(1.0, t.border)
         .child(
@@ -276,17 +276,17 @@ pub(super) fn view(
                 .py(8.0)
                 .justify_between()
                 .items_center()
-                .radius(8.0)
+                .radius(6.0)
                 .fill(t.success_soft)
                 .border(1.0, t.success_border)
                 .child(
                     text("Kembalian")
-                        .font(body_style(13.5, 700.0))
+                        .font(body_style(13.0, 700.0))
                         .color(t.success),
                 )
                 .child(
                     text(format_rupiah_i64(trx.change))
-                        .font(body_style(17.0, 800.0))
+                        .font(body_style(16.0, 800.0))
                         .color(t.success),
                 ),
         );

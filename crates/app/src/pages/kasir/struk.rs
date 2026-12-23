@@ -62,8 +62,8 @@ fn header_bar(ks: &KasirState, t: &ThemeTokens) -> El {
         .focusable(!disabled)
         .press_on_return()
         .disabled(disabled)
-        .px(8.0)
-        .py(4.0)
+        .min_h(30.0)
+        .px(10.0)
         .gap(5.0)
         .items_center()
         .radius(6.0)
@@ -76,7 +76,7 @@ fn header_bar(ks: &KasirState, t: &ThemeTokens) -> El {
         }))
         .child(
             text("Kosongkan")
-                .font(body_style(11.5, 600.0))
+                .font(body_style(12.0, 600.0))
                 .color(if disabled {
                     t.text_muted
                 } else {
@@ -111,7 +111,7 @@ fn header_bar(ks: &KasirState, t: &ThemeTokens) -> El {
                 .gap(8.0)
                 .child(
                     text("Struk berjalan")
-                        .font(body_style(13.5, 700.0))
+                        .font(body_style(13.0, 700.0))
                         .color(t.text_primary),
                 )
                 .child(
@@ -139,14 +139,14 @@ fn customer_fold(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
             .child(el().size(6.0, 6.0).radius(3.0).fill(t.accent))
             .child(
                 text(preview)
-                    .font(body_style(11.5, 500.0))
+                    .font(body_style(12.0, 500.0))
                     .color(t.text_secondary)
                     .truncate(),
             );
     } else {
         label_row = label_row.child(
             text("Pelanggan & catatan (opsional)")
-                .font(body_style(11.5, 500.0))
+                .font(body_style(12.0, 500.0))
                 .color(t.text_secondary),
         );
     }
@@ -188,6 +188,7 @@ fn customer_fold(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
             .label("Nama pelanggan")
             .placeholder("Nama pelanggan (opsional)")
             .width(None)
+            .height(32.0)
             .max_len(100)
             .disabled(ks.cart.submitting)
             .on_edit(|s: &mut AppState| &mut s.kasir.customer_name_edit)
@@ -201,6 +202,7 @@ fn customer_fold(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
             .label("Catatan transaksi")
             .placeholder("Catatan (mis. jilid warna biru)")
             .width(None)
+            .height(32.0)
             .max_len(200)
             .disabled(ks.cart.submitting)
             .on_edit(|s: &mut AppState| &mut s.kasir.note_edit)
@@ -241,7 +243,7 @@ fn step_button(
         .focusable(!disabled)
         .press_on_return()
         .disabled(disabled)
-        .size(24.0, 24.0)
+        .size(30.0, 30.0)
         .center()
         .fill(t.bg_subtle)
         .child(icon(glyph, 12.0).color(t.text_secondary));
@@ -287,7 +289,7 @@ fn receipt_line(
         .focusable(!submitting)
         .press_on_return()
         .disabled(submitting)
-        .size(22.0, 22.0)
+        .size(30.0, 30.0)
         .center()
         .radius(6.0)
         .child(icon(&icons::CLOSE, 13.0).color(t.text_muted));
@@ -309,7 +311,7 @@ fn receipt_line(
         .gap(8.0)
         .child(
             text(&entry.service.name)
-                .font(body_style(12.5, 600.0))
+                .font(body_style(13.0, 600.0))
                 .color(t.text_primary)
                 .wrap()
                 .grow(1.0)
@@ -325,7 +327,7 @@ fn receipt_line(
         .min_w(0.0)
         .child(
             text(format!("@ {}", format_rupiah_i64(unit_price)))
-                .font(body_style(11.5, 500.0))
+                .font(body_style(12.0, 500.0))
                 .color(t.text_muted)
                 .key(format!("kasir-line-unit-price-{service_id}")),
         );
@@ -375,7 +377,7 @@ fn receipt_line(
     let qty_input = TextInput::new(qty_edit)
         .label(format!("Jumlah {}", entry.service.name))
         .width(Some(54.0))
-        .height(24.0)
+        .height(30.0)
         .plain()
         .text_style(TextStyle::new(12.0, 600.0))
         .select_all_on_focus(true)
@@ -459,7 +461,7 @@ fn receipt_line(
         .child(stepper)
         .child(
             text(format_rupiah_i64(subtotal))
-                .font(body_style(12.5, 700.0))
+                .font(body_style(13.0, 700.0))
                 .color(t.text_primary),
         );
 
@@ -513,7 +515,7 @@ fn transfer_receipt_line(
                 .gap(6.0)
                 .child(
                     text(kind_label)
-                        .font(body_style(12.5, 700.0))
+                        .font(body_style(13.0, 700.0))
                         .color(t.text_primary),
                 )
                 .child(
@@ -529,7 +531,7 @@ fn transfer_receipt_line(
                 format_rupiah_i64(entry.amount),
                 format_rupiah_i64(entry.fee),
             ))
-            .font(body_style(11.5, 500.0))
+            .font(body_style(12.0, 500.0))
             .color(t.text_secondary)
             .wrap(),
         );
@@ -560,7 +562,7 @@ fn transfer_receipt_line(
         .focusable(!submitting)
         .press_on_return()
         .disabled(submitting)
-        .size(22.0, 22.0)
+        .size(30.0, 30.0)
         .center()
         .radius(6.0)
         .child(icon(&icons::CLOSE, 13.0).color(t.text_muted));
@@ -581,7 +583,7 @@ fn transfer_receipt_line(
         .child(
             text(format_rupiah_i64(line_total))
                 .key(format!("kasir-transfer-total-{idx}"))
-                .font(body_style(12.5, 700.0))
+                .font(body_style(13.0, 700.0))
                 .color(t.text_primary),
         );
 
@@ -618,8 +620,8 @@ fn quick_cash_chip(spec: QuickCashChip<'_>, t: &ThemeTokens) -> El {
         .disabled(spec.disabled)
         .grow(spec.grow_weight)
         .min_w(spec.min_width)
-        .py(4.0)
-        .px(6.0)
+        .min_h(30.0)
+        .px(8.0)
         .center()
         .radius(6.0)
         .fill(if spec.active { t.accent_soft } else { t.bg_surface })
@@ -740,7 +742,7 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
                 .font(body_style(12.0, 600.0))
                 .color(t.text_muted),
         )
-        .height(32.0)
+        .height(36.0)
         .width(None)
         .text_style(TextStyle::new(14.0, 700.0))
         .disabled(!is_cash || ks.cart.submitting)
@@ -866,7 +868,7 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
         .justify_between()
         .items_center()
         .gap(8.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(chg_bg)
         .border(1.0, chg_border)
         .child(text(chg_label).font(body_style(12.0, 600.0)).color(chg_fg))
@@ -895,7 +897,7 @@ fn footer_block(ks: &KasirState, t: &ThemeTokens, k: &Kit) -> El {
                     .fill(t.accent_kbd_bg)
                     .child(
                         text("Ctrl+Enter")
-                            .font(TextStyle::new(10.5, 600.0))
+                            .font(TextStyle::new(11.0, 600.0))
                             .color(t.accent_contrast),
                     ),
             )
@@ -951,7 +953,7 @@ pub(super) fn view(
     )
     .open(ks.confirm_clear_open)
     .danger(true)
-    .confirm_label("Kosongkan Struk")
+    .confirm_label("Kosongkan struk")
     .cancel_label("Batal")
     .on_confirm(|s: &mut AppState| {
         s.kasir.clear_cart();
@@ -1008,7 +1010,7 @@ pub(super) fn view(
     if !compact_vertical {
         lines_wrap = lines_wrap
             .grow(1.0)
-            .min_h(110.0)
+            .min_h(72.0)
             .scroll(ScrollSpec::default());
     }
 
