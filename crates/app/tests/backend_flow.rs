@@ -18,6 +18,7 @@ fn transaksi_laporan_dan_cadangan() {
             unit: "lembar".into(),
             qty: 100.0,
             min_qty: 5.0,
+            ..Default::default()
         })
         .unwrap();
     let service = backend

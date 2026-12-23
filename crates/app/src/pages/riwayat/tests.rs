@@ -71,6 +71,7 @@ fn seed_service_and_stock(backend: &Backend) -> (String, String) {
             unit: "lembar".to_string(),
             qty: 100.0,
             min_qty: 10.0,
+            ..Default::default()
         })
         .unwrap();
     let service = backend

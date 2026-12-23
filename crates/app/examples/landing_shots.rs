@@ -79,6 +79,7 @@ fn seed_catalog(b: &Backend) {
             unit: unit.into(),
             qty,
             min_qty: min,
+            ..Default::default()
         })
         .unwrap();
     }
@@ -609,6 +610,7 @@ fn main() {
             r#type: "in".into(),
             qty: 2_500.0,
             note: Some("Beli 5 rim dari supplier".into()),
+            ..Default::default()
         })
         .unwrap();
         // Letakkan stok awal sebelum transaksi pertama dan pembelian di sela transaksi hari ini.

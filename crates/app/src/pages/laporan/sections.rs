@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use rune::{El, TextStyle, Tx, TxHandler, col, el, row, text};
 use rune_kit::{
-    Badge, BadgeVariant, Button, Checkbox, DateField, DateLabels, DateOrder, DateValue, Kit,
+    Badge, BadgeVariant, Button, Callout, Checkbox, DateField, DateLabels, DateOrder, DateValue, Kit,
     SegmentedControl, Skeleton, Weekday,
 };
 
@@ -397,6 +397,7 @@ fn range_controls_bar(
     } else {
         row()
             .w_full()
+            .flex_wrap()
             .justify_between()
             .items_center()
             .gap(12.0)
@@ -756,6 +757,97 @@ fn transfer_summary_card(
             )
             .child(metrics_grid),
     )
+}
+
+/// Omzet dikurangi modal barang yang terjual.
+fn profit_card(
+    revenue: i64,
+    cost: i64,
+    incomplete: i64,
+    narrow: bool,
+    t: &ThemeTokens,
+    k: &Kit,
+) -> Option<El> {
+    if revenue == 0 && cost == 0 {
+        return None;
+    }
+    let profit = revenue - cost;
+    let revenue_box = transfer_metric_box(
+        "laporan-laba-omzet",
+        "Omzet",
+        &format_rupiah(Some(revenue as f64)),
+        "Total penjualan",
+        t.text_secondary,
+        t,
+    );
+    let cost_box = transfer_metric_box(
+        "laporan-laba-modal",
+        "Modal barang terjual",
+        &format_rupiah(Some(cost as f64)),
+        "Dari harga beli stok yang terpakai",
+        t.text_secondary,
+        t,
+    );
+    let profit_box = transfer_metric_box(
+        "laporan-laba-kotor",
+        "Laba kotor",
+        &format_rupiah(Some(profit as f64)),
+        "Omzet dikurangi modal",
+        if profit < 0 { t.danger } else { t.success },
+        t,
+    );
+    let boxes = if narrow {
+        col().w_full().gap(10.0)
+    } else {
+        row().w_full().gap(12.0).items_stretch()
+    }
+    .child(revenue_box)
+    .child(cost_box)
+    .child(profit_box);
+
+    let mut card = card_surface("laporan-laba-card", t)
+        .role("region")
+        .label("Laba kotor")
+        .child(
+            col()
+                .w_full()
+                .gap(2.0)
+                .child(
+                    text("Laba kotor")
+                        .font(body_style(16.0, 700.0))
+                        .color(t.text_primary),
+                )
+                .child(
+                    text("Belum dikurangi listrik, gaji, sewa, dan bahan yang tidak dicatat di Stok.")
+                        .font(body_style(13.0, 400.0))
+                        .color(t.text_secondary)
+                        .wrap(),
+                ),
+        )
+        .child(boxes);
+    if incomplete > 0 {
+        card = card.child(
+            Callout::warning()
+                .title("Laba sebenarnya lebih kecil dari ini")
+                .description(format!(
+                    "Modal bahan pada {incomplete} transaksi belum diisi di halaman Stok."
+                ))
+                .trailing(
+                    Button::new("Lengkapi modal")
+                        .skin(secondary_button_skin(t, k))
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
+                            s.stok.filter = 3;
+                            s.stok.page = 1;
+                            crate::pages::navigate_to(s, crate::pages::NavPage::Stok, tx);
+                        })
+                        .build(k)
+                        .key("laporan-laba-lengkapi"),
+                )
+                .build(k)
+                .key("laporan-laba-belum-lengkap"),
+        );
+    }
+    Some(card)
 }
 
 fn donut_section_card(
@@ -1205,6 +1297,17 @@ fn range_panel(
         ],
     ));
 
+    if let Some(card) = profit_card(
+        report.revenue,
+        report.cost,
+        report.cost_incomplete,
+        narrow,
+        t,
+        k,
+    ) {
+        panel = panel.child(card);
+    }
+
     if let Some(transfer_card) = transfer_summary_card(
         report.transfer_count,
         report.transfer_fee_total,
@@ -1586,8 +1689,15 @@ fn range_panel(
                         ),
                     )
                     .child(
-                        el().w(150.0).child(
+                        el().w(130.0).child(
                             text("Omzet")
+                                .font(body_style(13.0, 600.0))
+                                .color(t.text_primary),
+                        ),
+                    )
+                    .child(
+                        el().w(130.0).child(
+                            text("Laba kotor")
                                 .font(body_style(13.0, 600.0))
                                 .color(t.text_primary),
                         ),
@@ -1626,11 +1736,24 @@ fn range_panel(
                         ),
                     )
                     .child(
-                        el().w(150.0).child(
+                        el().w(130.0).child(
                             text(format_rupiah(Some(d.total as f64)))
                                 .font(TextStyle::new(13.0, 600.0).features("'tnum' 1"))
                                 .color(if d.total == 0 {
                                     t.text_muted
+                                } else {
+                                    t.text_primary
+                                }),
+                        ),
+                    )
+                    .child(
+                        el().w(130.0).child(
+                            text(format_rupiah(Some((d.total - d.cost) as f64)))
+                                .font(TextStyle::new(13.0, 600.0).features("'tnum' 1"))
+                                .color(if d.total == d.cost {
+                                    t.text_muted
+                                } else if d.total < d.cost {
+                                    t.danger
                                 } else {
                                     t.text_primary
                                 }),
@@ -1845,6 +1968,17 @@ fn daily_panel(
             ),
         ],
     ));
+
+    if let Some(card) = profit_card(
+        report.revenue,
+        report.cost,
+        report.cost_incomplete,
+        narrow,
+        t,
+        k,
+    ) {
+        panel = panel.child(card);
+    }
 
     if let Some(transfer_card) = transfer_summary_card(
         report.transfer_count,

@@ -11,7 +11,7 @@
         db::initialize(&c).unwrap();
         let values: (i64, i64) = c.query_row("SELECT total, pass_through FROM transactions WHERE id='lama'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(values, (100, 0));
-        assert_eq!(db::latest_migration_version(), "0003");
+        assert_eq!(db::latest_migration_version(), "0004");
         db::initialize(&c).unwrap();
     }
 
@@ -273,10 +273,29 @@
     #[test]
     fn stock_adjust_is_absolute_and_out_cannot_make_negative_stock() {
         let (c, _, stock_id) = fixture();
-        let error = stock::movement(&c, &stock_id, "out", 11.0, None, None).unwrap_err();
+        let error = stock::stock_move_db(
+            stock::MoveInput {
+                stock_item_id: stock_id.clone(),
+                r#type: "out".into(),
+                qty: 11.0,
+                ..Default::default()
+            },
+            &c,
+        )
+        .err()
+        .unwrap();
         assert!(error.contains("Stok tidak cukup"));
         assert_eq!(stock::get(&c, &stock_id).unwrap().qty, 10.0);
-        stock::movement(&c, &stock_id, "adjust", 6.0, None, None).unwrap();
+        stock::stock_move_db(
+            stock::MoveInput {
+                stock_item_id: stock_id.clone(),
+                r#type: "adjust".into(),
+                qty: 6.0,
+                ..Default::default()
+            },
+            &c,
+        )
+        .unwrap();
         assert_eq!(stock::get(&c, &stock_id).unwrap().qty, 6.0);
         assert_eq!(
             c.query_row(
@@ -287,7 +306,16 @@
             .unwrap(),
             -4.0
         );
-        stock::movement(&c, &stock_id, "adjust", 9.0, None, None).unwrap();
+        stock::stock_move_db(
+            stock::MoveInput {
+                stock_item_id: stock_id.clone(),
+                r#type: "adjust".into(),
+                qty: 9.0,
+                ..Default::default()
+            },
+            &c,
+        )
+        .unwrap();
         assert_eq!(
             c.query_row(
                 "SELECT qty FROM stock_movements WHERE type='adjust' ORDER BY rowid DESC LIMIT 1",
@@ -310,6 +338,7 @@
                 unit: "pcs".into(),
                 qty: 5.0,
                 min_qty: 1.0,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -331,6 +360,7 @@
                 unit: "pcs".into(),
                 qty: 999.0,
                 min_qty: 2.0,
+                ..Default::default()
             },
         )
         .unwrap();

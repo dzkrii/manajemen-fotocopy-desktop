@@ -111,6 +111,8 @@ pub struct StockItem {
     pub qty: f64,
     pub min_qty: f64,
     pub is_low: bool,
+    pub unit_cost: Option<f64>,
+    pub cost_missing: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -121,6 +123,8 @@ pub struct StockItemInput {
     pub unit: String,
     pub qty: f64,
     pub min_qty: f64,
+    pub total_cost: Option<i64>,
+    pub batch_costs: Vec<BatchCostInput>,
 }
 
 pub struct StockMovement {
@@ -138,8 +142,11 @@ pub struct MoveInput {
     pub r#type: String,
     pub qty: f64,
     pub note: Option<String>,
+    pub total_cost: Option<i64>,
 }
 ```
+
+`total_cost` pada `StockItemInput` hanya dipakai untuk stok awal barang baru; `batch_costs` untuk mengisi modal kelompok yang sudah ada. `unit_cost` adalah modal barang yang akan terjual berikutnya, dan `cost_missing` menandai ada kelompok yang modalnya belum diisi.
 
 ### Fungsi publik
 
@@ -151,12 +158,41 @@ pub struct MoveInput {
   Error: `String` (lihat kontrak modul di atas).
 - `pub fn stock_delete_db(id: String, c: &rusqlite::Connection) -> Result<(), String>`  
   Error: `String` (lihat kontrak modul di atas).
-- `pub fn movement( c: &rusqlite::Connection, item: &str, kind: &str, qty: f64, note: Option<&str>, trx: Option<&str>, ) -> Result<(), String>`  
-  Error: `String` (lihat kontrak modul di atas).
 - `pub fn stock_move_db(input: MoveInput, c: &rusqlite::Connection) -> Result<StockItem, String>`  
   Error: `String` (lihat kontrak modul di atas).
 - `pub fn stock_movements_list_db( stock_item_id: Option<String>, limit: Option<i64>, c: &rusqlite::Connection, ) -> Result<Vec<StockMovement>, String>`  
   Error: `String` (lihat kontrak modul di atas).
+
+## `modal`
+
+Setiap barang masuk menjadi satu kelompok (`stock_batches`) dengan harga belinya sendiri. Penjualan mengambil dari kelompok tertua, dan pemakaiannya dicatat di `stock_batch_usages`. Pembatalan transaksi mengembalikan barang ke kelompok asalnya. Modal barang terjual dihitung saat laporan dibaca, sehingga modal yang diisi belakangan ikut melengkapi laba penjualan lama.
+
+### Tipe publik
+
+```rust
+pub struct StockBatch {
+    pub id: String,
+    pub received_at: String,
+    pub qty_in: f64,
+    pub qty_left: f64,
+    pub unit_cost: Option<f64>,
+}
+
+pub struct BatchCostInput {
+    pub id: String,
+    pub unit_cost: f64,
+}
+
+pub struct SalesCost {
+    pub cost: i64,
+    pub incomplete: i64,
+}
+```
+
+### Fungsi publik
+
+- `pub fn stock_batches_db(c: &Connection, item: &str) -> Result<Vec<StockBatch>, String>`  
+  Kelompok yang masih bersisa, ditambah yang sudah habis tetapi modalnya belum diisi. Error: `String` (lihat kontrak modul di atas).
 
 ## `transactions`
 
@@ -237,7 +273,7 @@ Jenis transfer: `transfer_bank`, `tarik_tunai`, `topup_ewallet`, `bayar_tagihan`
 
 `String`: kesalahan SQLite atau rentang/tanggal tidak valid.
 
-Pendapatan dan total per hari adalah `total - pass_through`; nominal transfer bukan pendapatan. Total per metode pembayaran tetap total uang transaksi termasuk nominal transfer. Ringkasan transfer menghitung entri, volume nominal, dan biaya admin hanya dari transaksi selesai. Rincian layanan mencakup baris `transfer:<kind>` sebesar biaya admin.
+Pendapatan dan total per hari adalah `total - pass_through`; nominal transfer bukan pendapatan. Total per metode pembayaran tetap total uang transaksi termasuk nominal transfer. Ringkasan transfer menghitung entri, volume nominal, dan biaya admin hanya dari transaksi selesai. `cost` adalah modal bahan stok yang terpakai transaksi selesai; `cost_incomplete` jumlah transaksi yang sebagian bahannya belum punya harga modal. Rincian layanan mencakup baris `transfer:<kind>` sebesar biaya admin.
 
 ### Tipe publik
 
@@ -259,6 +295,8 @@ pub struct DailyReport {
     pub date: String,
     pub transaction_count: i64,
     pub revenue: i64,
+    pub cost: i64,
+    pub cost_incomplete: i64,
     pub transfer_count: i64,
     pub transfer_volume: i64,
     pub transfer_fee_total: i64,
@@ -271,6 +309,7 @@ pub struct DayTotal {
     pub date: String,
     pub count: i64,
     pub total: i64,
+    pub cost: i64,
 }
 
 pub struct RangeReport {
@@ -278,6 +317,8 @@ pub struct RangeReport {
     pub date_to: String,
     pub transaction_count: i64,
     pub revenue: i64,
+    pub cost: i64,
+    pub cost_incomplete: i64,
     pub transfer_count: i64,
     pub transfer_volume: i64,
     pub transfer_fee_total: i64,

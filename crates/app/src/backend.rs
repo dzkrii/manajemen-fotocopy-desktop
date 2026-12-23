@@ -1,6 +1,7 @@
 use crate::host::DesktopHost;
 use fotocopy_core::{
-    Host, backup, db, google, reports, services, settings, stock, transactions, updater,
+    Host, backup, db, google, impor, modal, reports, services, settings, stock, transactions,
+    updater,
 };
 use rusqlite::Connection;
 use std::{
@@ -155,8 +156,36 @@ impl Backend {
     pub fn stock_list(&self) -> Result<Vec<stock::StockItem>> {
         self.with_db(|c| stock::stock_list_db(c))
     }
+    pub fn stock_batches(&self, item: &str) -> Result<Vec<modal::StockBatch>> {
+        self.with_db(|c| modal::stock_batches_db(c, item))
+    }
     pub fn stock_save(&self, input: stock::StockItemInput) -> Result<stock::StockItem> {
         self.with_db(|c| stock::stock_save_db(c, input))
+    }
+    /// Menyimpan template import kosong ke `path`.
+    pub fn impor_template(&self, path: &Path) -> Result<()> {
+        let isi = impor::template()?;
+        std::fs::write(path, isi).map_err(|e| {
+            UiError::from(format!(
+                "Berkas tidak bisa ditulis. Tutup dulu bila sedang terbuka di Excel, atau pilih folder lain. ({e})"
+            ))
+        })
+    }
+    /// Membaca berkas Excel dan memeriksanya terhadap data yang ada, tanpa menyimpan.
+    pub fn impor_periksa(&self, path: &Path) -> Result<(impor::Berkas, impor::Ringkasan)> {
+        let bytes = std::fs::read(path).map_err(|e| {
+            UiError::from(format!(
+                "Berkas tidak bisa dibuka. Pastikan berkasnya masih ada, lalu coba lagi. ({e})"
+            ))
+        })?;
+        let berkas = impor::baca(&bytes)?;
+        let ringkasan = self.with_db(|c| impor::periksa(c, &berkas))?;
+        Ok((berkas, ringkasan))
+    }
+    /// Membuat cadangan pengaman, lalu menyimpan seluruh isi berkas sekaligus.
+    pub fn impor_terapkan(&self, berkas: &impor::Berkas) -> Result<impor::Ringkasan> {
+        self.backup_create()?;
+        self.with_db(|c| impor::terapkan(c, berkas))
     }
     pub fn stock_delete(&self, id: String) -> Result<()> {
         self.with_db(|c| stock::stock_delete_db(id, c))

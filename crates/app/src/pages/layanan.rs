@@ -10,14 +10,14 @@ use rune_kit::{
 };
 
 use crate::backend::UiError;
-use crate::format::format_rupiah_i64;
+use crate::format::{format_angka, format_rupiah_i64, parse_angka};
 use crate::pages::{info_row, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
     ConfirmDialog, EmptyState, Modal, Pager, PagerMetrics,
     danger_outline_button_skin, filter_button_skin, primary_button_skin, secondary_button_skin,
 };
-use crate::{AppState, app_ctx, icons};
+use crate::{AppState, app_ctx, icons, impor_ui};
 
 #[derive(Default)]
 pub struct TierForm {
@@ -104,7 +104,7 @@ fn open_form(s: &mut AppState, id: Option<String>) {
             .iter()
             .map(|u| UsageForm {
                 stock_id: u.stock_item_id.clone(),
-                qty: TextEdit::new(u.qty_per_unit.to_string()),
+                qty: TextEdit::new(format_angka(u.qty_per_unit, 9)),
             })
             .collect()
     });
@@ -124,8 +124,8 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
         s.layanan.form_error = Some("Isi nama layanan terlebih dahulu.".into());
         return;
     }
-    let price = match s.layanan.price.text.trim().parse::<f64>() {
-        Ok(v) if v.is_finite() && v >= 0.0 && v.round() <= i64::MAX as f64 => v.round() as i64,
+    let price = match parse_angka(&s.layanan.price.text) {
+        Some(v) if v.is_finite() && v >= 0.0 && v.round() <= i64::MAX as f64 => v.round() as i64,
         _ => {
             s.layanan.form_error = Some("Isi harga dasar 0 atau lebih.".into());
             return;
@@ -134,23 +134,13 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
     let mut tiers = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for tier in &s.layanan.tiers {
-        let min = tier
-            .min
-            .text
-            .trim()
-            .parse::<f64>()
-            .ok()
+        let min = parse_angka(&tier.min.text)
             .filter(|v| v.is_finite() && *v >= 2.0 && v.round() <= i64::MAX as f64);
         let Some(min) = min else {
             s.layanan.form_error = Some("Minimal qty tier grosir adalah 2.".into());
             return;
         };
-        let tier_price = tier
-            .price
-            .text
-            .trim()
-            .parse::<f64>()
-            .ok()
+        let tier_price = parse_angka(&tier.price.text)
             .filter(|v| v.is_finite() && *v >= 0.0 && v.round() <= i64::MAX as f64);
         let Some(tier_price) = tier_price else {
             s.layanan.form_error = Some("Harga tier tidak boleh negatif.".into());
@@ -174,13 +164,7 @@ fn save(s: &mut AppState, _tx: &mut Tx) {
             s.layanan.form_error = Some("Pilih barang stok pada pemakaian stok.".into());
             return;
         }
-        let qty = u
-            .qty
-            .text
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite() && *v > 0.0);
+        let qty = parse_angka(&u.qty.text).filter(|v| v.is_finite() && *v > 0.0);
         let Some(qty) = qty else {
             s.layanan.form_error = Some("Isi qty pemakaian stok per unit lebih dari 0.".into());
             return;
@@ -365,6 +349,8 @@ pub fn view(
     categories.sort();
     categories.dedup();
     let mut filters = row()
+        .w_full()
+        .flex_wrap()
         .gap(8.0)
         .child(
             Button::new("Tambah layanan")
@@ -374,6 +360,7 @@ pub fn view(
                 .build(k)
                 .key("layanan-add"),
         )
+        .child(impor_ui::tombol_buka("layanan-impor", t, k))
         .child(
             TextInput::new(&state.search)
                 .label("Cari layanan")
@@ -433,11 +420,15 @@ pub fn view(
                 .build(t, k),
         );
     } else if items.is_empty() {
-        content = content.child(
-            EmptyState::new("Tidak ada layanan")
-                .key("layanan-empty")
-                .build(t),
-        );
+        let empty = if state.services.is_empty() {
+            EmptyState::new("Belum ada layanan")
+                .description("Tambahkan satu per satu, atau import sekaligus dari Excel.")
+                .action(impor_ui::tombol_buka("layanan-empty-impor", t, k))
+        } else {
+            EmptyState::new("Tidak ada layanan yang cocok")
+                .description("Coba kata kunci atau kategori lain.")
+        };
+        content = content.child(empty.key("layanan-empty").build(t));
     } else {
         let action_kit = k.clone();
         let action_theme = *t;
@@ -448,6 +439,9 @@ pub fn view(
             |s: &AppState, i| std::borrow::Cow::Owned(s.layanan.visible()[i].id.clone()),
         )
         .name("Daftar layanan")
+        // Jendela sempit menggulir kolom data; tombol aksi tetap terlihat.
+        .scroll_wide(true)
+        .frozen_trailing_columns(1)
         // Baris bawaan 28px terlalu pendek untuk tombol aksi 30px.
         .style(TableStyle {
             row_height: 40.0,
@@ -668,7 +662,7 @@ pub fn view(
                             .layanan
                             .tiers
                             .last()
-                            .and_then(|v| v.min.text.parse::<f64>().ok())
+                            .and_then(|v| parse_angka(&v.min.text))
                             .unwrap_or(0.0);
                         s.layanan.tiers.push(TierForm {
                             min: TextEdit::new(format!("{}", (last + 50.0).max(10.0))),
@@ -683,18 +677,24 @@ pub fn view(
                 row()
                     .gap(8.0)
                     .child(
-                        TextInput::new(&tier.min)
-                            .label("Minimal qty")
-                            .on_edit(move |s: &mut AppState| &mut s.layanan.tiers[i].min)
-                            .build(k)
-                            .key(format!("layanan-tier-min-{i}")),
+                        col().grow(1.0).shrink().min_w(0.0).child(
+                            TextInput::new(&tier.min)
+                                .label("Minimal qty")
+                                .width(None)
+                                .on_edit(move |s: &mut AppState| &mut s.layanan.tiers[i].min)
+                                .build(k)
+                                .key(format!("layanan-tier-min-{i}")),
+                        ),
                     )
                     .child(
-                        TextInput::new(&tier.price)
-                            .label("Harga tier")
-                            .on_edit(move |s: &mut AppState| &mut s.layanan.tiers[i].price)
-                            .build(k)
-                            .key(format!("layanan-tier-price-{i}")),
+                        col().grow(1.0).shrink().min_w(0.0).child(
+                            TextInput::new(&tier.price)
+                                .label("Harga tier")
+                                .width(None)
+                                .on_edit(move |s: &mut AppState| &mut s.layanan.tiers[i].price)
+                                .build(k)
+                                .key(format!("layanan-tier-price-{i}")),
+                        ),
                     )
                     .child(
                         Button::new("Hapus tier")
@@ -760,13 +760,16 @@ pub fn view(
             body = body.child(
                 row()
                     .gap(8.0)
-                    .child(select)
+                    .child(col().grow(1.0).shrink().min_w(0.0).child(select))
                     .child(
-                        TextInput::new(&usage.qty)
-                            .label("Qty per satuan")
-                            .on_edit(move |s: &mut AppState| &mut s.layanan.usage[i].qty)
-                            .build(k)
-                            .key(format!("layanan-usage-qty-{i}")),
+                        col().w(110.0).child(
+                            TextInput::new(&usage.qty)
+                                .label("Qty per satuan")
+                                .width(None)
+                                .on_edit(move |s: &mut AppState| &mut s.layanan.usage[i].qty)
+                                .build(k)
+                                .key(format!("layanan-usage-qty-{i}")),
+                        ),
                     )
                     .child(
                         Button::new("Hapus pemakaian")
@@ -874,6 +877,7 @@ mod tests {
                 unit: "lembar".into(),
                 qty: 100.0,
                 min_qty: 0.0,
+                ..Default::default()
             })
             .unwrap();
         let mut rt = app.headless_runtime_with_on_ready((1400.0, 1200.0), Env::default());

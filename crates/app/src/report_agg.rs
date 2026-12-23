@@ -221,17 +221,23 @@ pub fn top_n_with_others(rows: &[LabelValue], n: f64) -> Vec<LabelValue> {
     sorted
 }
 pub fn fill_days(days: &[DayTotal], from: &str, to: &str) -> Vec<DayTotal> {
-    let mut map: HashMap<&str, (i64, i64)> = HashMap::new();
+    let mut map: HashMap<&str, (i64, i64, i64)> = HashMap::new();
     for d in days {
         let e = map.entry(&d.date).or_default();
         e.0 += d.count;
         e.1 += d.total;
+        e.2 += d.cost;
     }
     each_date_in_range(from, to)
         .into_iter()
         .map(|date| {
-            let (count, total) = map.get(date.as_str()).copied().unwrap_or_default();
-            DayTotal { date, count, total }
+            let (count, total, cost) = map.get(date.as_str()).copied().unwrap_or_default();
+            DayTotal {
+                date,
+                count,
+                total,
+                cost,
+            }
         })
         .collect()
 }
@@ -316,6 +322,7 @@ mod tests {
             date: date.into(),
             count,
             total,
+            ..Default::default()
         }
     }
     fn days_vec(days: Vec<DayTotal>) -> Vec<(String, i64, i64)> {
@@ -696,6 +703,18 @@ mod tests {
             completed_revenue(&[t_srv, t_mix, t_trf, t_void]),
             35_000
         );
+    }
+
+    #[test]
+    fn fill_days_membawa_modal_barang_terjual() {
+        let hari = |cost| DayTotal {
+            date: "2026-12-02".into(),
+            count: 1,
+            total: 10_000,
+            cost,
+        };
+        let isi = fill_days(&[hari(6_000), hari(1_500)], "2026-12-01", "2026-12-02");
+        assert_eq!((isi[0].cost, isi[1].cost), (0, 7_500));
     }
 
     #[test]

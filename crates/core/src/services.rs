@@ -111,9 +111,21 @@ pub fn services_list_db(
     Ok(out)
 }
 pub fn service_save_db(c: &rusqlite::Connection, input: ServiceInput) -> Result<Service, String> {
+    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+    let sid = service_write(&tx, input)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    services_list_db(c, true)?
+        .into_iter()
+        .find(|s| s.id == sid)
+        .ok_or_else(|| "Layanan tidak ditemukan".into())
+}
+/// Menulis layanan beserta tier dan pemakaian stoknya. Transaksi dikelola pemanggil.
+pub(crate) fn service_write(
+    tx: &rusqlite::Connection,
+    input: ServiceInput,
+) -> Result<String, String> {
     let stamp = db::now();
     let sid = input.id.unwrap_or_else(db::id);
-    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
     tx.execute("INSERT INTO services(id,name,category,unit,price,active,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,unit=excluded.unit,price=excluded.price,active=excluded.active,updated_at=excluded.updated_at",rusqlite::params![sid,input.name,input.category,input.unit,input.price,input.active,stamp]).map_err(|e|e.to_string())?;
     tx.execute("UPDATE service_price_tiers SET deleted_at=?1,updated_at=?1 WHERE service_id=?2 AND deleted_at IS NULL",rusqlite::params![stamp,sid]).map_err(|e|e.to_string())?;
     for t in input.tiers {
@@ -123,11 +135,7 @@ pub fn service_save_db(c: &rusqlite::Connection, input: ServiceInput) -> Result<
     for u in input.stock_usage {
         tx.execute("INSERT INTO service_stock_usage(id,service_id,stock_item_id,qty_per_unit,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",rusqlite::params![db::id(),sid,u.stock_item_id,u.qty_per_unit,stamp]).map_err(|e|e.to_string())?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
-    services_list_db(c, true)?
-        .into_iter()
-        .find(|s| s.id == sid)
-        .ok_or_else(|| "Layanan tidak ditemukan".into())
+    Ok(sid)
 }
 pub fn service_delete_db(c: &rusqlite::Connection, id: String) -> Result<(), String> {
 

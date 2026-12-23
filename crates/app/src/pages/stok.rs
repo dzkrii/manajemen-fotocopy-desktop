@@ -1,5 +1,8 @@
 //! Halaman persediaan bahan.
-use crate::format::{StockMovementType, format_date_time, format_qty, movement_type_label};
+use crate::format::{
+    StockMovementType, format_angka, format_date_short, format_date_time, format_qty,
+    movement_type_label, parse_angka, to_local_date_iso,
+};
 use crate::pages::{body_style, page_header, section_card};
 use crate::theme::ThemeTokens;
 use crate::widgets::{
@@ -7,7 +10,8 @@ use crate::widgets::{
     danger_outline_button_skin, filter_button_skin, primary_button_skin,
     secondary_button_skin,
 };
-use crate::{AppState, app_ctx, backend::UiError, icons};
+use crate::{AppState, app_ctx, backend::UiError, icons, impor_ui};
+use fotocopy_core::modal::{BatchCostInput, StockBatch};
 use fotocopy_core::stock::{MoveInput, StockItem, StockItemInput, StockMovement};
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
@@ -24,7 +28,15 @@ pub enum ItemInvalidField {
     Name,
     Unit,
     Qty,
+    TotalCost,
     MinQty,
+}
+
+/// Satu kali barang masuk beserta isian harga modalnya.
+pub struct BatchForm {
+    pub batch: StockBatch,
+    pub cost: TextEdit,
+    pub initial: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -80,6 +92,10 @@ pub struct StokState {
     pub item_unit: TextEdit,
     pub item_qty: TextEdit,
     pub item_min_qty: TextEdit,
+    pub item_total_cost: TextEdit,
+    pub item_batches: Vec<BatchForm>,
+    pub item_batches_loading: bool,
+    pub item_batches_error: Option<UiError>,
     pub item_initial_snapshot: (String, String, String, String),
     pub item_form_error: Option<String>,
     pub item_invalid_field: Option<ItemInvalidField>,
@@ -90,10 +106,12 @@ pub struct StokState {
     pub move_target: Option<StockItem>,
     pub move_type: MoveKind,
     pub move_qty: TextEdit,
+    pub move_total_cost: TextEdit,
     pub move_note: TextEdit,
     pub move_initial_snapshot: (MoveKind, String, String),
     pub move_error: Option<String>,
     pub move_invalid_qty: bool,
+    pub move_invalid_cost: bool,
     pub move_saving: bool,
 
     // Modal riwayat mutasi per bahan
@@ -124,6 +142,9 @@ impl StokState {
                 self.item_initial_snapshot.2.as_str(),
                 self.item_initial_snapshot.3.as_str(),
             )
+            || self.item_modal_open
+                && (!self.item_total_cost.text.is_empty()
+                    || self.item_batches.iter().any(|b| b.cost.text != b.initial))
     }
 
     fn is_move_dirty(&self) -> bool {
@@ -137,33 +158,28 @@ impl StokState {
                 self.move_initial_snapshot.1.as_str(),
                 self.move_initial_snapshot.2.as_str(),
             )
+            || self.move_modal_open && !self.move_total_cost.text.is_empty()
     }
 }
 
 fn format_plain_number(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".to_string();
-    }
-    let rounded = value.round();
-    if (value - rounded).abs() < 1e-9 {
-        let normalized = if rounded == 0.0 { 0.0 } else { rounded };
-        return format!("{normalized:.0}");
-    }
-    let s = format!("{value:.4}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+    format_angka(value, 4)
 }
 
-fn parse_number(raw: &str) -> Option<f64> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
+/// "Rp 100" atau "Rp 94,5" untuk harga per satuan.
+fn format_modal(value: f64) -> String {
+    format!("Rp {}", format_qty(Some(value), 2))
+}
+
+/// Total harga beli dari kolom isian: `Ok(None)` bila dikosongkan.
+fn baca_total(input: &TextEdit) -> Result<Option<i64>, String> {
+    if input.text.trim().is_empty() {
+        return Ok(None);
     }
-    let normalized = if trimmed.contains(',') && !trimmed.contains('.') {
-        trimmed.replace(',', ".")
-    } else {
-        trimmed.to_string()
-    };
-    normalized.parse::<f64>().ok().filter(|v| v.is_finite())
+    match parse_angka(&input.text) {
+        Some(v) if (0.0..=9e15).contains(&v) => Ok(Some(v.round() as i64)),
+        _ => Err("Isi total harga beli dengan angka 0 atau lebih.".to_string()),
+    }
 }
 
 pub fn handle_key(_s: &mut AppState, _ev: &KeyEvent, _tx: &mut Tx) -> bool {
@@ -203,7 +219,10 @@ fn filtered(s: &StokState) -> Vec<&StockItem> {
         .items
         .iter()
         .filter(|i| {
-            (s.filter == 0 || (s.filter == 1 && i.is_low) || (s.filter == 2 && i.qty <= 0.0))
+            (s.filter == 0
+                || (s.filter == 1 && i.is_low)
+                || (s.filter == 2 && i.qty <= 0.0)
+                || (s.filter == 3 && i.cost_missing))
                 && (i.name.to_lowercase().contains(&query)
                     || i.unit.to_lowercase().contains(&query))
         })
@@ -215,6 +234,7 @@ fn filtered(s: &StokState) -> Vec<&StockItem> {
                 "unit" => a.unit.to_lowercase().cmp(&b.unit.to_lowercase()),
                 "qty" => a.qty.total_cmp(&b.qty),
                 "min" => a.min_qty.total_cmp(&b.min_qty),
+                "cost" => urutan_modal(a).total_cmp(&urutan_modal(b)),
                 _ => a.is_low.cmp(&b.is_low),
             })
         } else {
@@ -224,6 +244,15 @@ fn filtered(s: &StokState) -> Vec<&StockItem> {
         }
     });
     items
+}
+
+/// Barang yang modalnya belum diisi berkumpul di awal urutan naik.
+fn urutan_modal(i: &StockItem) -> f64 {
+    if i.cost_missing {
+        -1.0
+    } else {
+        i.unit_cost.unwrap_or(0.0)
+    }
 }
 
 fn paged(s: &StokState) -> Vec<&StockItem> {
@@ -248,6 +277,10 @@ pub fn open_create_item(s: &mut AppState) {
     s.stok.item_form_error = None;
     s.stok.item_invalid_field = None;
     s.stok.item_saving = false;
+    s.stok.item_total_cost = TextEdit::new("");
+    s.stok.item_batches.clear();
+    s.stok.item_batches_loading = false;
+    s.stok.item_batches_error = None;
     s.stok.item_modal_open = true;
 }
 
@@ -264,7 +297,48 @@ pub fn open_edit_item(s: &mut AppState, item: &StockItem) {
     s.stok.item_form_error = None;
     s.stok.item_invalid_field = None;
     s.stok.item_saving = false;
+    s.stok.item_total_cost = TextEdit::new("");
+    s.stok.item_batches.clear();
+    s.stok.item_batches_loading = false;
+    s.stok.item_batches_error = None;
     s.stok.item_modal_open = true;
+    load_batches(s);
+}
+
+fn load_batches(s: &mut AppState) {
+    let Some(id) = s.stok.editing_id.clone() else {
+        return;
+    };
+    s.stok.item_batches_loading = true;
+    s.stok.item_batches_error = None;
+    if !app_ctx::run_job(
+        s,
+        "stok.batches",
+        move |b| b.stock_batches(&id),
+        |s, _, res| {
+            s.stok.item_batches_loading = false;
+            match res {
+                Ok(list) => {
+                    s.stok.item_batches = list
+                        .into_iter()
+                        .map(|batch| {
+                            let initial =
+                                batch.unit_cost.map(format_plain_number).unwrap_or_default();
+                            BatchForm {
+                                cost: TextEdit::new(&initial),
+                                initial,
+                                batch,
+                            }
+                        })
+                        .collect();
+                }
+                Err(err) => s.stok.item_batches_error = Some(err),
+            }
+            true
+        },
+    ) {
+        s.stok.item_batches_loading = false;
+    }
 }
 
 pub fn save_item(s: &mut AppState, tx: &mut Tx) {
@@ -292,9 +366,9 @@ pub fn save_item(s: &mut AppState, tx: &mut Tx) {
 
     let is_edit = s.stok.editing_id.is_some();
     let qty = if is_edit {
-        parse_number(&s.stok.item_qty.text).unwrap_or(0.0)
+        parse_angka(&s.stok.item_qty.text).unwrap_or(0.0)
     } else {
-        match parse_number(&s.stok.item_qty.text) {
+        match parse_angka(&s.stok.item_qty.text) {
             Some(v) if v >= 0.0 => v,
             _ => {
                 s.stok.item_form_error = Some("Jumlah stok awal harus 0 atau lebih.".to_string());
@@ -305,7 +379,7 @@ pub fn save_item(s: &mut AppState, tx: &mut Tx) {
         }
     };
 
-    let min_qty = match parse_number(&s.stok.item_min_qty.text) {
+    let min_qty = match parse_angka(&s.stok.item_min_qty.text) {
         Some(v) if v >= 0.0 => v,
         _ => {
             s.stok.item_form_error = Some("Batas minimum harus 0 atau lebih.".to_string());
@@ -315,6 +389,40 @@ pub fn save_item(s: &mut AppState, tx: &mut Tx) {
         }
     };
 
+    let total_cost = match baca_total(&s.stok.item_total_cost) {
+        Ok(Some(_)) if qty <= 0.0 => {
+            Err("Isi stok awal dulu supaya modal per satuannya bisa dihitung.".to_string())
+        }
+        hasil => hasil,
+    };
+    let total_cost = match total_cost {
+        Ok(v) => v,
+        Err(pesan) => {
+            s.stok.item_form_error = Some(pesan);
+            s.stok.item_invalid_field = Some(ItemInvalidField::TotalCost);
+            tx.focus("stok-item-total-cost", true);
+            return;
+        }
+    };
+    let mut batch_costs = Vec::new();
+    for (i, b) in s.stok.item_batches.iter().enumerate() {
+        if b.cost.text.trim() == b.initial {
+            continue;
+        }
+        match parse_angka(&b.cost.text) {
+            Some(unit_cost) if unit_cost >= 0.0 => batch_costs.push(BatchCostInput {
+                id: b.batch.id.clone(),
+                unit_cost,
+            }),
+            _ => {
+                s.stok.item_form_error =
+                    Some("Isi modal per satuan dengan angka 0 atau lebih.".to_string());
+                tx.focus(format!("stok-item-batch-{i}"), true);
+                return;
+            }
+        }
+    }
+
     s.stok.item_saving = true;
     let input = StockItemInput {
         id: s.stok.editing_id.clone(),
@@ -322,6 +430,8 @@ pub fn save_item(s: &mut AppState, tx: &mut Tx) {
         unit,
         qty,
         min_qty,
+        total_cost,
+        batch_costs,
     };
 
     let started = app_ctx::run_job(
@@ -355,6 +465,132 @@ pub fn save_item(s: &mut AppState, tx: &mut Tx) {
     if !started {
         s.stok.item_saving = false;
     }
+}
+
+/// Isian total harga beli dengan modal per satuan yang langsung dihitung.
+fn total_cost_field(
+    input: TextInput,
+    key: &'static str,
+    total: &TextEdit,
+    qty: &TextEdit,
+    unit: &str,
+    t: &ThemeTokens,
+    k: &Kit,
+) -> El {
+    let label = "Total harga beli (opsional)";
+    let unit = if unit.is_empty() { "satuan" } else { unit };
+    let hint = match (baca_total(total), parse_angka(&qty.text)) {
+        (Ok(Some(total)), Some(qty)) if qty > 0.0 => {
+            format!("Modal {} per {unit}.", format_modal(total as f64 / qty))
+        }
+        _ => "Harga untuk semua barang yang masuk ini. Dipakai untuk menghitung laba.".to_string(),
+    };
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            Field::new()
+                .label(label)
+                .control(
+                    input
+                        .label(label)
+                        .placeholder("Contoh: 50000")
+                        .width(None)
+                        .build(k)
+                        .key(key),
+                )
+                .build(k),
+        )
+        .child(
+            text(hint)
+                .key(format!("{key}-hint"))
+                .font(body_style(12.0, 500.0))
+                .color(t.text_secondary)
+                .wrap(),
+        )
+}
+
+fn batches_section(state: &StokState, saving: bool, t: &ThemeTokens, k: &Kit) -> El {
+    let unit = state.item_unit.text.trim();
+    let unit = if unit.is_empty() { "satuan" } else { unit };
+    let mut section = col().key("stok-item-batches").w_full().gap(8.0).child(
+        text(format!("Modal per {unit}"))
+            .font(body_style(13.0, 600.0))
+            .color(t.text_primary),
+    );
+    if state.item_batches_loading {
+        return section.child(
+            text("Memuat harga modal…")
+                .font(body_style(13.0, 400.0))
+                .color(t.text_muted),
+        );
+    }
+    if let Some(err) = &state.item_batches_error {
+        return section.child(
+            app_ctx::error_banner("stok-batches-error", "Gagal memuat harga modal", err)
+                .on_retry(|s: &mut AppState| load_batches(s))
+                .build(t, k),
+        );
+    }
+    if state.item_batches.is_empty() {
+        return section.child(
+            text("Stok sedang kosong. Modal diisi saat barang masuk lewat tombol Mutasi.")
+                .font(body_style(13.0, 400.0))
+                .color(t.text_muted)
+                .wrap(),
+        );
+    }
+    section = section.child(
+        text("Stok lama tetap memakai modalnya sendiri dan dihitung terjual lebih dulu.")
+            .font(body_style(13.0, 400.0))
+            .color(t.text_muted)
+            .wrap(),
+    );
+    for (i, form) in state.item_batches.iter().enumerate() {
+        let tanggal = format_date_short(&to_local_date_iso(&form.batch.received_at));
+        let sisa = if form.batch.qty_left > 0.0 {
+            format!("Sisa {} {unit}", format_qty(Some(form.batch.qty_left), 3))
+        } else {
+            "Sudah habis".to_string()
+        };
+        section = section.child(
+            row()
+                .key(format!("stok-item-batch-row-{i}"))
+                .w_full()
+                .gap(12.0)
+                .items_center()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(format!("Masuk {tanggal}"))
+                                .font(body_style(13.0, 600.0))
+                                .color(t.text_primary),
+                        )
+                        .child(
+                            text(sisa)
+                                .font(body_style(12.0, 400.0))
+                                .color(t.text_secondary),
+                        ),
+                )
+                .child(
+                    TextInput::new(&form.cost)
+                        .label(format!("Modal per {unit}, masuk {tanggal}"))
+                        .placeholder("Belum diisi")
+                        .width(Some(160.0))
+                        .disabled(saving)
+                        .on_edit(move |s: &mut AppState| &mut s.stok.item_batches[i].cost)
+                        .on_change(|s: &mut AppState, _| s.stok.item_form_error = None)
+                        .on_submit(|s: &mut AppState, tx: &mut Tx| save_item(s, tx))
+                        .build(k)
+                        .key(format!("stok-item-batch-{i}")),
+                ),
+        );
+    }
+    section
 }
 
 fn render_item_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<El>) {
@@ -474,19 +710,44 @@ fn render_item_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
         );
 
     if is_edit {
+        body = body.child(batches_section(state, saving, t, k));
+    } else {
+        body = body.child(total_cost_field(
+            TextInput::new(&state.item_total_cost)
+                .invalid(state.item_invalid_field == Some(ItemInvalidField::TotalCost))
+                .disabled(saving)
+                .on_edit(|s: &mut AppState| &mut s.stok.item_total_cost)
+                .on_change(|s: &mut AppState, _| {
+                    if s.stok.item_invalid_field == Some(ItemInvalidField::TotalCost) {
+                        s.stok.item_invalid_field = None;
+                    }
+                    s.stok.item_form_error = None;
+                })
+                .on_submit(|s: &mut AppState, tx: &mut Tx| save_item(s, tx)),
+            "stok-item-total-cost",
+            &state.item_total_cost,
+            &state.item_qty,
+            state.item_unit.text.trim(),
+            t,
+            k,
+        ));
+    }
+
+    if is_edit {
         body = body.child(
-            el()
-                .w_full()
+            el().w_full()
                 .px(12.0)
                 .py(10.0)
                 .radius(6.0)
                 .fill(t.bg_subtle)
                 .border(1.0, t.border)
                 .child(
-                    text("Perubahan jumlah stok item yang sudah ada dilakukan melalui tombol Masuk atau Koreksi.")
-                        .font(body_style(12.0, 500.0))
-                        .color(t.text_secondary)
-                        .wrap(),
+                    text(
+                        "Perubahan jumlah stok item yang sudah ada dilakukan lewat tombol Mutasi.",
+                    )
+                    .font(body_style(12.0, 500.0))
+                    .color(t.text_secondary)
+                    .wrap(),
                 ),
         );
     }
@@ -526,6 +787,7 @@ fn render_item_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
     Modal::new("stok-item-modal", title)
         .open(state.item_modal_open)
         .width(620.0)
+        .body_scrollable(true)
         .close_disabled(saving)
         .close_on_backdrop(!saving && !state.is_item_dirty())
         .on_close(|s: &mut AppState| {
@@ -556,6 +818,8 @@ pub fn open_move_with_type(s: &mut AppState, item: &StockItem, kind: MoveKind) {
     s.stok.move_initial_snapshot = (kind, qty_s, String::new());
     s.stok.move_error = None;
     s.stok.move_invalid_qty = false;
+    s.stok.move_invalid_cost = false;
+    s.stok.move_total_cost = TextEdit::new("");
     s.stok.move_saving = false;
     s.stok.move_modal_open = true;
 }
@@ -574,6 +838,7 @@ pub fn set_move_type(s: &mut AppState, next_type: MoveKind) {
     s.stok.move_qty = TextEdit::new(&qty_s);
     s.stok.move_error = None;
     s.stok.move_invalid_qty = false;
+    s.stok.move_invalid_cost = false;
 }
 
 pub fn submit_move(s: &mut AppState, tx: &mut Tx) {
@@ -586,7 +851,7 @@ pub fn submit_move(s: &mut AppState, tx: &mut Tx) {
     s.stok.move_error = None;
     s.stok.move_invalid_qty = false;
 
-    let Some(qty) = parse_number(&s.stok.move_qty.text) else {
+    let Some(qty) = parse_angka(&s.stok.move_qty.text) else {
         s.stok.move_error = Some("Isi jumlah pergerakan stok yang valid.".to_string());
         s.stok.move_invalid_qty = true;
         tx.focus("stok-move-qty", true);
@@ -605,6 +870,20 @@ pub fn submit_move(s: &mut AppState, tx: &mut Tx) {
         return;
     }
 
+    let total_cost = if s.stok.move_type == MoveKind::In {
+        match baca_total(&s.stok.move_total_cost) {
+            Ok(v) => v,
+            Err(pesan) => {
+                s.stok.move_error = Some(pesan);
+                s.stok.move_invalid_cost = true;
+                tx.focus("stok-move-total-cost", true);
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
     let note_trimmed = s.stok.move_note.text.trim().to_string();
     let note = if note_trimmed.is_empty() {
         None
@@ -616,6 +895,7 @@ pub fn submit_move(s: &mut AppState, tx: &mut Tx) {
         r#type: s.stok.move_type.as_api_str().to_string(),
         qty,
         note,
+        total_cost,
     };
 
     s.stok.move_saving = true;
@@ -731,8 +1011,27 @@ fn render_move_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
             .build(k);
 
         body = body.child(current_row).child(type_control).child(qty_field);
+        if state.move_type == MoveKind::In {
+            body = body.child(total_cost_field(
+                TextInput::new(&state.move_total_cost)
+                    .invalid(state.move_invalid_cost)
+                    .disabled(saving)
+                    .on_edit(|s: &mut AppState| &mut s.stok.move_total_cost)
+                    .on_change(|s: &mut AppState, _| {
+                        s.stok.move_invalid_cost = false;
+                        s.stok.move_error = None;
+                    })
+                    .on_submit(|s: &mut AppState, tx: &mut Tx| submit_move(s, tx)),
+                "stok-move-total-cost",
+                &state.move_total_cost,
+                &state.move_qty,
+                &target.unit,
+                t,
+                k,
+            ));
+        }
 
-        if let Some(q) = parse_number(&state.move_qty.text) {
+        if let Some(q) = parse_angka(&state.move_qty.text) {
             let preview_qty = match state.move_type {
                 MoveKind::In => target.qty + q,
                 MoveKind::Out => target.qty - q,
@@ -837,6 +1136,7 @@ fn render_move_modal(s: &AppState, t: &ThemeTokens, k: &Kit, overlays: &mut Vec<
     Modal::new("stok-move-modal", title)
         .open(state.move_modal_open)
         .width(620.0)
+        .body_scrollable(true)
         .close_disabled(saving)
         .close_on_backdrop(!saving && !state.is_move_dirty())
         .on_close(|s: &mut AppState| {
@@ -1201,7 +1501,8 @@ pub fn view(
     let state = &s.stok;
     let mut card = section_card(t, k);
     let low = state.items.iter().filter(|item| item.is_low).count();
-    let mut controls = row().w_full().gap(8.0).items_center().child(
+    let tanpa_modal = state.items.iter().filter(|item| item.cost_missing).count();
+    let mut controls = row().w_full().flex_wrap().gap(8.0).items_center().child(
         TextInput::new(&state.search)
             .label("Cari item stok")
             .placeholder("Cari nama atau satuan")
@@ -1214,7 +1515,11 @@ pub fn view(
         (0, "stok-filter-semua", "Semua"),
         (1, "stok-filter-menipis", "Menipis"),
         (2, "stok-filter-habis", "Habis"),
+        (3, "stok-filter-modal", "Modal kosong"),
     ] {
+        if filter == 3 && tanpa_modal == 0 && state.filter != 3 {
+            continue;
+        }
         let active = state.filter == filter;
         controls = controls.child(
             Button::new(label)
@@ -1247,11 +1552,13 @@ pub fn view(
                 "Tidak ada stok menipis."
             } else if state.filter == 2 {
                 "Tidak ada stok habis."
+            } else if state.filter == 3 {
+                "Tidak ada barang yang modalnya belum diisi."
             } else {
                 "Tidak ada item stok yang sesuai."
             };
             let empty_desc = if state.items.is_empty() {
-                "Tambahkan item stok pertama seperti Kertas A4, Toner, atau Spiral Kawat."
+                "Tambahkan satu per satu, atau import sekaligus dari Excel."
             } else if state.filter == 1 && state.search.text.trim().is_empty() {
                 "Semua barang stok saat ini berada di atas batas minimum."
             } else {
@@ -1275,13 +1582,14 @@ pub fn view(
                     .build(k)
                     .key("stok-empty-reset-btn")
             };
-            card = card.child(
-                EmptyState::new(empty_title)
-                    .key("stok-empty")
-                    .description(empty_desc)
-                    .action(empty_action)
-                    .build(t),
-            );
+            let mut empty = EmptyState::new(empty_title)
+                .key("stok-empty")
+                .description(empty_desc)
+                .action(empty_action);
+            if state.items.is_empty() {
+                empty = empty.action(impor_ui::tombol_buka("stok-empty-impor-btn", t, k));
+            }
+            card = card.child(empty.build(t));
         } else {
             let m = PagerMetrics::compute(state.page, items.len(), STOCK_PAGE_SIZE);
             let visible_len = m.slice(&items).len();
@@ -1301,6 +1609,9 @@ pub fn view(
                 ..TableStyle::from_kit(k)
             })
             .name("Tabel daftar stok barang")
+            // Jendela sempit menggulir kolom data; tombol aksi tetap terlihat.
+            .scroll_wide(true)
+            .frozen_trailing_columns(1)
             .column(
                 TableColumn::new("name", "Nama")
                     .flex(2.0)
@@ -1309,11 +1620,12 @@ pub fn view(
             )
             .column(TableColumn::new("unit", "Satuan").width(80.0).sortable())
             .column(TableColumn::new("qty", "Qty").width(80.0).sortable())
+            .column(TableColumn::new("cost", "Modal").width(104.0).sortable())
             .column(TableColumn::new("min", "Minimum").width(84.0).sortable())
             .column(TableColumn::new("status", "Status").width(90.0).sortable())
             .column(
                 TableColumn::new("actions", "Aksi")
-                    .width(248.0)
+                    .width(272.0)
                     .resizable(false),
             )
             .cell(move |s: &AppState, i, col| {
@@ -1323,6 +1635,11 @@ pub fn view(
                     "name" => Cell::text(item.name.clone()),
                     "unit" => Cell::text(item.unit.clone()),
                     "qty" => Cell::text(format_qty(Some(item.qty), 3)),
+                    "cost" if item.cost_missing => Cell::text("Belum diisi").color(tokens.warning),
+                    "cost" => match item.unit_cost {
+                        Some(v) => Cell::text(format_modal(v)),
+                        None => Cell::text("-").muted(),
+                    },
                     "min" => Cell::text(format_qty(Some(item.min_qty), 3)),
                     "actions" => Cell::el(action_cell(item, &tokens, &kit)),
                     _ if item.qty <= 0.0 => Cell::text("Habis").color(tokens.danger),
@@ -1352,23 +1669,20 @@ pub fn view(
         .on_press(|s: &mut AppState, _: &mut Tx| open_create_item(s))
         .build(k)
         .key("stok-add-btn");
-    let mut page = col()
-        .key("page-stok")
-        .w_full()
-        .gap(20.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .items_center()
-                .gap(16.0)
-                .child(col().grow(1.0).min_w(0.0).child(page_header(
-                    "Stok",
-                    "Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan.",
-                    t,
-                )))
-                .child(add_btn),
-        );
+    let mut page = col().key("page-stok").w_full().gap(20.0).child(
+        row()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap(16.0)
+            .child(col().grow(1.0).min_w(0.0).child(page_header(
+                "Stok",
+                "Pantau stok kertas, toner, bahan jilid, dan riwayat pergerakan.",
+                t,
+            )))
+            .child(impor_ui::tombol_buka("stok-impor-btn", t, k))
+            .child(add_btn),
+    );
     if !state.loading && state.error.is_none() && low > 0 {
         page = page.child(
             Callout::warning()
@@ -1380,6 +1694,18 @@ pub fn view(
                 ))
                 .build(k)
                 .key("stok-low-notice"),
+        );
+    }
+    if !state.loading && state.error.is_none() && tanpa_modal > 0 {
+        page = page.child(
+            Callout::info()
+                .role("region")
+                .label("Harga modal belum lengkap")
+                .description(format!(
+                    "Modal {tanpa_modal} barang belum diisi, jadi labanya belum bisa dihitung. Klik Ubah pada barangnya untuk mengisi."
+                ))
+                .build(k)
+                .key("stok-modal-notice"),
         );
     }
     page.child(card)
@@ -1634,6 +1960,7 @@ mod tests {
                 unit: "botol".to_string(),
                 qty: 100.0,
                 min_qty: 10.0,
+                ..Default::default()
             })
             .unwrap();
         let spiral = backend
@@ -1643,6 +1970,7 @@ mod tests {
                 unit: "pcs".to_string(),
                 qty: 0.0,
                 min_qty: 5.0,
+                ..Default::default()
             })
             .unwrap();
         rt.update(|s, _| load(s));
@@ -1694,6 +2022,7 @@ mod tests {
                     r#type: "in".to_string(),
                     qty: 1.0,
                     note: Some(format!("Tambahan batch {idx}")),
+                    ..Default::default()
                 })
                 .unwrap();
         }
@@ -1788,6 +2117,7 @@ mod tests {
                 is_low: true,
                 created_at: "2026-12-01T08:00:00Z".into(),
                 updated_at: "2026-12-17T08:00:00Z".into(),
+                ..Default::default()
             },
             StockItem {
                 id: "stk-2".into(),
@@ -1798,6 +2128,7 @@ mod tests {
                 is_low: true,
                 created_at: "2026-12-01T08:00:00Z".into(),
                 updated_at: "2026-12-17T09:00:00Z".into(),
+                ..Default::default()
             },
             StockItem {
                 id: "stk-3".into(),
@@ -1808,6 +2139,7 @@ mod tests {
                 is_low: false,
                 created_at: "2026-12-01T08:00:00Z".into(),
                 updated_at: "2026-12-17T09:30:00Z".into(),
+                ..Default::default()
             },
             StockItem {
                 id: "stk-4".into(),
@@ -1818,6 +2150,7 @@ mod tests {
                 is_low: false,
                 created_at: "2026-12-01T08:00:00Z".into(),
                 updated_at: "2026-12-17T10:00:00Z".into(),
+                ..Default::default()
             },
         ];
         let make_movements = || -> Vec<StockMovement> {

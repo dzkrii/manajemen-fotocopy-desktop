@@ -8,6 +8,8 @@ use std::path::PathBuf;
 pub mod db;
 pub mod backup;
 pub mod google;
+pub mod impor;
+pub mod modal;
 pub mod services;
 pub mod stock;
 pub mod transactions;

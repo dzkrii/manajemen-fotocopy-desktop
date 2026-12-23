@@ -216,6 +216,27 @@ pub fn format_qty(value: Option<f64>, max_decimals: usize) -> String {
     format_id_number(value, max_decimals)
 }
 
+pub use fotocopy_core::impor::parse_angka;
+
+/// Angka untuk kolom isian: tanpa titik ribuan dan memakai koma desimal, sehingga selalu terbaca
+/// kembali sama oleh [`parse_angka`].
+pub fn format_angka(value: f64, max_decimals: usize) -> String {
+    if !value.is_finite() {
+        return "0".to_string();
+    }
+    let s = format!("{value:.max_decimals$}");
+    let s = if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &s
+    };
+    if s == "-0" {
+        "0".into()
+    } else {
+        s.replace('.', ",")
+    }
+}
+
 /// Format ukuran file dalam satuan B, KB, MB, GB, TB.
 pub fn format_bytes(bytes: Option<f64>) -> String {
     let Some(bytes) = bytes.filter(|v| v.is_finite() && *v > 0.0) else {
@@ -808,5 +829,14 @@ mod tests {
             "dalam 3 hari"
         );
         assert_eq!(format_relative_time("not-a-date", Some(base)), "-");
+    }
+
+    #[test]
+    fn angka_isian_terbaca_kembali_sama() {
+        for v in [0.0, 0.125, 1.125, 5_000.0, 1_234.567, 94.5] {
+            assert_eq!(parse_angka(&format_angka(v, 9)), Some(v));
+        }
+        assert_eq!(parse_angka("50.000"), Some(50_000.0));
+        assert_eq!(format_angka(1.125, 9), "1,125");
     }
 }

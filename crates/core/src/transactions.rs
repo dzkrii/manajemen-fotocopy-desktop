@@ -159,14 +159,7 @@ pub fn transaction_create_db(
             .map_err(|e| e.to_string())?;
         drop(q);
         for (item, per) in usages {
-            crate::stock::movement(
-                &tx,
-                &item,
-                "out",
-                per * qty as f64,
-                Some("Pemakaian transaksi"),
-                Some(&id),
-            )?;
+            crate::stock::keluar_transaksi(&tx, &item, per * qty as f64, &id)?;
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
@@ -228,16 +221,17 @@ pub fn transaction_void_db(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     drop(q);
-    for (item, qty) in rows {
-        crate::stock::movement(
+    for (item, qty) in &rows {
+        crate::stock::catat(
             &tx,
-            &item,
+            item,
             "in",
-            qty,
+            *qty,
             Some("Pengembalian transaksi batal"),
             Some(&id),
         )?
     }
+    crate::modal::kembalikan(&tx, &id, &rows)?;
     let note = reason.map(|r| {
         format!(
             "{} | Alasan batal: {}",

@@ -32,7 +32,8 @@ pub fn build_donut_legend(
         .role("list")
         .label(format!("Legenda {chart_label}"))
         .grow(1.0)
-        .min_w(190.0)
+        // Cukup untuk nama, nominal jutaan, dan persen; bila tidak muat, legenda turun ke bawah cincin.
+        .min_w(264.0)
         .gap(4.0);
 
     for (i, slice) in slices.iter().enumerate() {

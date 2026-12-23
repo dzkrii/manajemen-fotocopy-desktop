@@ -1135,9 +1135,11 @@ mod tests {
                                 date: "2026-12-01".into(),
                                 count: 99,
                                 total: 9_999_000,
+                                ..Default::default()
                             }],
                             by_payment_method: vec![],
                             by_service: vec![],
+                            ..Default::default()
                         },
                         prev_report: None,
                         txs_res: Ok(vec![]),
@@ -1347,13 +1349,48 @@ mod tests {
             transaction_count: 68,
             revenue: 3_585_000,
             by_day: vec![
-                DayTotal { date: "2026-12-11".into(), count: 10, total: 520_000 },
-                DayTotal { date: "2026-12-12".into(), count: 12, total: 640_000 },
-                DayTotal { date: "2026-12-13".into(), count: 6, total: 295_000 },
-                DayTotal { date: "2026-12-14".into(), count: 9, total: 460_000 },
-                DayTotal { date: "2026-12-15".into(), count: 11, total: 590_000 },
-                DayTotal { date: "2026-12-16".into(), count: 9, total: 480_000 },
-                DayTotal { date: "2026-12-17".into(), count: 11, total: 600_000 },
+                DayTotal {
+                    date: "2026-12-11".into(),
+                    count: 10,
+                    total: 520_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-12".into(),
+                    count: 12,
+                    total: 640_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-13".into(),
+                    count: 6,
+                    total: 295_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-14".into(),
+                    count: 9,
+                    total: 460_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-15".into(),
+                    count: 11,
+                    total: 590_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-16".into(),
+                    count: 9,
+                    total: 480_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-17".into(),
+                    count: 11,
+                    total: 600_000,
+                    ..Default::default()
+                },
             ],
             by_payment_method: vec![
                 Payment { method: "tunai".into(), count: 38, total: 1_950_000 },
@@ -1368,6 +1405,7 @@ mod tests {
                 ServiceTotal { service_id: "s5".into(), name: "Scan Dokumen".into(), qty: 115, total: 230_000 },
                 ServiceTotal { service_id: "s6".into(), name: "Map & Materai".into(), qty: 15, total: 185_000 },
             ],
+            ..Default::default()
         });
         s.laporan.prev_range_report = Some(RangeReport {
                             transfer_count: 0, transfer_volume: 0, transfer_fee_total: 0,
@@ -1376,16 +1414,52 @@ mod tests {
             transaction_count: 58,
             revenue: 2_980_000,
             by_day: vec![
-                DayTotal { date: "2026-12-04".into(), count: 8, total: 410_000 },
-                DayTotal { date: "2026-12-05".into(), count: 10, total: 510_000 },
-                DayTotal { date: "2026-12-06".into(), count: 5, total: 260_000 },
-                DayTotal { date: "2026-12-07".into(), count: 9, total: 430_000 },
-                DayTotal { date: "2026-12-08".into(), count: 9, total: 470_000 },
-                DayTotal { date: "2026-12-09".into(), count: 8, total: 420_000 },
-                DayTotal { date: "2026-12-10".into(), count: 9, total: 480_000 },
+                DayTotal {
+                    date: "2026-12-04".into(),
+                    count: 8,
+                    total: 410_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-05".into(),
+                    count: 10,
+                    total: 510_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-06".into(),
+                    count: 5,
+                    total: 260_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-07".into(),
+                    count: 9,
+                    total: 430_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-08".into(),
+                    count: 9,
+                    total: 470_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-09".into(),
+                    count: 8,
+                    total: 420_000,
+                    ..Default::default()
+                },
+                DayTotal {
+                    date: "2026-12-10".into(),
+                    count: 9,
+                    total: 480_000,
+                    ..Default::default()
+                },
             ],
             by_payment_method: vec![],
             by_service: vec![],
+            ..Default::default()
         });
 
         let mut txs = Vec::new();
@@ -1510,6 +1584,7 @@ mod tests {
             by_day: vec![],
             by_payment_method: vec![],
             by_service: vec![],
+            ..Default::default()
         });
         render_snap("kosong.png", empty_state, (1280, 1200));
 

@@ -70,6 +70,7 @@ fn seed_catalog(backend: &Backend) -> (String, String, String) {
             unit: "lembar".to_string(),
             qty: 15.0,
             min_qty: 5.0,
+            ..Default::default()
         })
         .unwrap();
 

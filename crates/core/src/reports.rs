@@ -1,5 +1,6 @@
-use crate::stock::StockItem;
 use crate::db;
+use crate::modal::{SalesCost, modal_terjual};
+use crate::stock::{PILIH_BARANG, StockItem, dari_baris};
 use chrono::{Duration, NaiveDate};
 use serde::Serialize;
 #[derive(Serialize, Debug)]
@@ -17,12 +18,16 @@ pub struct ServiceTotal {
     pub qty: i64,
     pub total: i64,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyReport {
     pub date: String,
     pub transaction_count: i64,
     pub revenue: i64,
+    /// Modal barang yang terjual; laba kotor = `revenue - cost`.
+    pub cost: i64,
+    /// Transaksi yang modalnya belum lengkap, sehingga `cost` masih kurang.
+    pub cost_incomplete: i64,
     pub transfer_count: i64,
     pub transfer_volume: i64,
     pub transfer_fee_total: i64,
@@ -30,20 +35,26 @@ pub struct DailyReport {
     pub by_service: Vec<ServiceTotal>,
     pub low_stock: Vec<StockItem>,
 }
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DayTotal {
     pub date: String,
     pub count: i64,
     pub total: i64,
+    /// Modal barang yang terjual pada hari ini.
+    pub cost: i64,
 }
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RangeReport {
     pub date_from: String,
     pub date_to: String,
     pub transaction_count: i64,
     pub revenue: i64,
+    /// Modal barang yang terjual; laba kotor = `revenue - cost`.
+    pub cost: i64,
+    /// Transaksi yang modalnya belum lengkap, sehingga `cost` masih kurang.
+    pub cost_incomplete: i64,
     pub transfer_count: i64,
     pub transfer_volume: i64,
     pub transfer_fee_total: i64,
@@ -85,11 +96,20 @@ pub fn report_range_db(
         .succ_opt()
         .ok_or_else(|| "Tanggal akhir tidak valid".to_string())?;
     let mut by_day = Vec::with_capacity(days as usize);
+    let mut modal = SalesCost::default();
     for i in 0..days {
         let date = (from + Duration::days(i)).format("%Y-%m-%d").to_string();
         let (start, end) = db::local_day_bounds(&date)?;
         let (count,total)=c.query_row("SELECT count(*),COALESCE(sum(total-pass_through),0) FROM transactions WHERE deleted_at IS NULL AND status='selesai' AND created_at>=?1 AND created_at<?2",rusqlite::params![start,end],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
-        by_day.push(DayTotal { date, count, total });
+        let harian = modal_terjual(c, &start, &end)?;
+        modal.cost += harian.cost;
+        modal.incomplete += harian.incomplete;
+        by_day.push(DayTotal {
+            date,
+            count,
+            total,
+            cost: harian.cost,
+        });
     }
     let (start, _) = db::local_day_bounds(date_from)?;
     let (end, _) = db::local_day_bounds(&day_after_to.format("%Y-%m-%d").to_string())?;
@@ -125,7 +145,11 @@ pub fn report_range_db(
         date_to: date_to.into(),
         transaction_count,
         revenue,
-        transfer_count, transfer_volume, transfer_fee_total,
+        cost: modal.cost,
+        cost_incomplete: modal.incomplete,
+        transfer_count,
+        transfer_volume,
+        transfer_fee_total,
         by_day,
         by_payment_method,
         by_service,
@@ -161,31 +185,26 @@ pub fn report_daily_db(c: &rusqlite::Connection, date: &str) -> Result<DailyRepo
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    let mut q=c.prepare("SELECT id,name,unit,qty,min_qty,created_at,updated_at FROM stock_items WHERE deleted_at IS NULL AND qty<=min_qty").map_err(|e|e.to_string())?;
+    let mut q = c
+        .prepare(&format!("{PILIH_BARANG} AND i.qty<=i.min_qty"))
+        .map_err(|e| e.to_string())?;
     let low_stock = q
-        .query_map([], |r| {
-            let qty: f64 = r.get(3)?;
-            let min_qty: f64 = r.get(4)?;
-            Ok(StockItem {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                unit: r.get(2)?,
-                qty,
-                min_qty,
-                is_low: qty <= min_qty,
-                created_at: r.get(5)?,
-                updated_at: r.get(6)?,
-            })
-        })
+        .query_map([], dari_baris)
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    let (transfer_count, transfer_volume, transfer_fee_total) = transfer_totals(c, &start, &end, &mut by_service)?;
+    let modal = modal_terjual(c, &start, &end)?;
+    let (transfer_count, transfer_volume, transfer_fee_total) =
+        transfer_totals(c, &start, &end, &mut by_service)?;
     Ok(DailyReport {
         date: date.to_string(),
         transaction_count,
         revenue,
-        transfer_count, transfer_volume, transfer_fee_total,
+        cost: modal.cost,
+        cost_incomplete: modal.incomplete,
+        transfer_count,
+        transfer_volume,
+        transfer_fee_total,
         by_payment_method,
         by_service,
         low_stock,

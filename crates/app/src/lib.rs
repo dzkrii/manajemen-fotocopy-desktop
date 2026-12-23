@@ -10,6 +10,7 @@ pub mod kasir_logic;
 pub mod report_agg;
 pub mod host;
 pub mod icons;
+pub mod impor_ui;
 pub mod pages;
 pub mod theme;
 pub mod update_ui;
@@ -22,6 +23,7 @@ use rune::{App, AppHandle, AppSpec, Cx, El, ScrollSpec, TextStyle, Tx, col, el, 
 
 use crate::app_ctx::JobTracker;
 use crate::backend::{Backend, UiError};
+use crate::impor_ui::ImporState;
 use crate::pages::home;
 use crate::pages::kasir::KasirState;
 use crate::pages::laporan::LaporanState;
@@ -71,6 +73,7 @@ pub struct AppState {
     pub laporan: LaporanState,
     pub pengaturan: PengaturanState,
     pub update: UpdateState,
+    pub impor: ImporState,
     widget_preview: Option<WidgetPreview>,
 }
 
@@ -96,6 +99,7 @@ impl Default for AppState {
             laporan: LaporanState::default(),
             pengaturan: PengaturanState::default(),
             update: UpdateState::default(),
+            impor: ImporState::default(),
             widget_preview: None,
         }
     }
@@ -262,6 +266,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     };
 
     update_ui::render_update_modal(s, &tokens, &kit, &mut overlays);
+    impor_ui::render_modal(s, &tokens, &kit, &mut overlays);
 
     widgets::toast::view(
         &s.toasts,
@@ -585,6 +590,7 @@ mod tests {
                 unit: "rim".into(),
                 qty: 10.0,
                 min_qty: 2.0,
+                ..Default::default()
             })
             .unwrap();
 

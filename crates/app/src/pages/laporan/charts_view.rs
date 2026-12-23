@@ -158,7 +158,7 @@ pub fn stat_tile(cfg: StatTileConfig<'_>, t: &ThemeTokens, k: &Kit) -> El {
                         .single_line(),
                 )
                 .child(
-                    el().grow(1.0).min_w(0.0).child(
+                    col().grow(1.0).shrink().min_w(0.0).child(
                         text(cfg.delta_label)
                             .font(body_style(12.0, 400.0))
                             .color(t.text_secondary)
@@ -332,13 +332,15 @@ pub fn chart_card(props: ChartCardProps<'_>, t: &ThemeTokens, k: &Kit) -> El {
 
     let mut header = row()
         .w_full()
+        .flex_wrap()
         .justify_between()
         .items_start()
         .gap(12.0)
         .child(
+            // Lebar dasar judul; tombol turun ke baris berikutnya bila sisa ruang kurang.
             col()
                 .grow(1.0)
-                .min_w(0.0)
+                .min_w(180.0)
                 .gap(4.0)
                 .child(
                     text(props.title)
