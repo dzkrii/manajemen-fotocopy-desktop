@@ -5,7 +5,7 @@ Aplikasi desktop untuk membantu operasional satu toko fotokopi, dibuat dengan Ta
 ## Prasyarat pengembangan
 
 - [Bun](https://bun.sh/) dan Rust stable melalui [rustup](https://rustup.rs/).
-- Windows 10/11: Microsoft C++ Build Tools dan WebView2 Runtime untuk menjalankan aplikasi. Installer rilis akan menawarkan pemasangan WebView2 jika belum tersedia.
+- Windows 10/11: Microsoft C++ Build Tools untuk build. WebView2 Runtime diperlukan untuk menjalankan aplikasi Tauri lama; aplikasi Rune yang dirilis tidak memerlukannya.
 - Linux: dependensi Tauri, termasuk `build-essential`, `curl`, `wget`, `file`, `libssl-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libwebkit2gtk-4.1-dev`, dan `patchelf`.
 
 ## Perintah

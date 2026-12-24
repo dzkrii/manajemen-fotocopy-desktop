@@ -10,6 +10,10 @@ on:
         description: 'Catatan rilis singkat (opsional)'
         required: false
         default: ''
+      build_only:
+        description: 'Bangun dan uji installer Windows tanpa menerbitkan rilis'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,7 +54,8 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
-          cargo build --release -p fotocopy-app
+          cargo build --release -p fotocopy-app --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/fotocopy-app.exe dist/fotocopy-app-windows-x86_64.exe
 
@@ -62,13 +67,52 @@ jobs:
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3C) + 0x5C)
           if ($sub -ne 2) { Write-Error "Subsystem $sub, seharusnya 2 (GUI)."; exit 1 }
 
+      - name: Buat installer Windows
+        shell: pwsh
+        run: ./packaging/windows/build-installer.ps1 -AppExe dist/fotocopy-app-windows-x86_64.exe
+
+      - name: Uji pemasangan dan penghapusan di Windows
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path 'dist/fotocopy-setup-windows-x86_64.exe').Path
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/Manajemen Fotocopy'
+          $exe = Join-Path $installed 'fotocopy-app.exe'
+          $uninstaller = Join-Path $installed 'Uninstall.exe'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\id.fotocopy.manajemen'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Manajemen Fotocopy.lnk'
+          $data = New-Item -ItemType Directory -Force (Join-Path $env:APPDATA 'id.fotocopy.manajemen')
+          $marker = Join-Path $data.FullName 'installer-smoke.txt'
+          Set-Content -LiteralPath $marker -Value 'data toko'
+
+          foreach ($attempt in 1, 2) {
+            $process = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Pemasangan $attempt gagal: $($process.ExitCode)" }
+          }
+          if ((Get-ItemProperty -LiteralPath $key).DisplayName -ne 'Manajemen Fotocopy') { throw 'Entri Installed apps tidak cocok.' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          if ($link.TargetPath -ne $exe) { throw 'Target shortcut Start Menu tidak cocok.' }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'dist/fotocopy-app-windows-x86_64.exe').Hash) {
+            throw 'Biner terpasang berbeda dari biner Windows untuk pembaruan.'
+          }
+
+          $process = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Uninstall gagal: $($process.ExitCode)" }
+          foreach ($path in $installed, $shortcut, $key) {
+            if (Test-Path -LiteralPath $path) { throw "Masih tersisa setelah uninstall: $path" }
+          }
+          if ((Get-Content -LiteralPath $marker -Raw).Trim() -ne 'data toko') { throw 'Data toko berubah saat pemasangan atau uninstall.' }
+
       - uses: actions/upload-artifact@v4
         with:
           name: fotocopy-windows
-          path: dist/fotocopy-app-windows-x86_64.exe
+          path: |
+            dist/fotocopy-app-windows-x86_64.exe
+            dist/fotocopy-setup-windows-x86_64.exe
+          if-no-files-found: error
 
   build-linux:
     name: Build fotocopy-app (Linux x86_64)
+    if: github.event_name != 'workflow_dispatch' || !inputs.build_only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,6 +156,7 @@ jobs:
 
   publish-release:
     name: Tandatangani artefak & terbitkan GitHub Release
+    if: github.event_name != 'workflow_dispatch' || !inputs.build_only
     runs-on: ubuntu-latest
     needs: [build-windows, build-linux]
     permissions:
@@ -174,7 +219,7 @@ jobs:
             --notes-file dist/notes.txt \
             --output dist/latest.json
 
-          (cd dist && sha256sum fotocopy-app-windows-x86_64.exe fotocopy-app-linux-x86_64 latest.json > SHA256SUMS.txt)
+          (cd dist && sha256sum fotocopy-setup-windows-x86_64.exe fotocopy-app-windows-x86_64.exe fotocopy-app-linux-x86_64 latest.json > SHA256SUMS.txt)
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
 
@@ -186,6 +231,7 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
+              dist/fotocopy-setup-windows-x86_64.exe \
               dist/fotocopy-app-windows-x86_64.exe \
               dist/fotocopy-app-linux-x86_64 \
               dist/latest.json \
@@ -193,6 +239,7 @@ jobs:
               --clobber
           else
             gh release create "$TAG" \
+              dist/fotocopy-setup-windows-x86_64.exe \
               dist/fotocopy-app-windows-x86_64.exe \
               dist/fotocopy-app-linux-x86_64 \
               dist/latest.json \

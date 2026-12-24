@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1d4ed8"/><text x="16" y="21" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="700" fill="#fff">FC</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#1d4ed8"/>
+  <path d="M18 13h16a4 4 0 0 1 4 4v3H23a4 4 0 0 0-4 4v20h-1a4 4 0 0 1-4-4V17a4 4 0 0 1 4-4Z" fill="#93c5fd"/>
+  <path d="M28 20h12l10 10v17a4 4 0 0 1-4 4H28a4 4 0 0 1-4-4V24a4 4 0 0 1 4-4Z" fill="#f8fafc"/>
+  <path d="M40 20l10 10h-7a3 3 0 0 1-3-3Z" fill="#93c5fd"/>
+  <rect x="30" y="33" width="14" height="4" rx="2" fill="#1d4ed8"/>
+  <rect x="30" y="41" width="10" height="4" rx="2" fill="#1d4ed8"/>
+</svg>

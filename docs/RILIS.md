@@ -40,8 +40,24 @@ Pastikan versi selalu sinkron di seluruh berkas berikut sebelum membuat tag:
 
 3. Workflow **Desktop release (Windows & Linux)** ([release.yml](../.github/workflows/release.yml)) akan otomatis:
    - Membangun `fotocopy-app-windows-x86_64.exe` dan `fotocopy-app-linux-x86_64` dengan `FOTOCOPY_UPDATE_PUBKEY` tertanam.
-   - Menandatangani kedua biner dengan `UPDATE_SIGNING_KEY` (SHA-256 + Ed25519) dan menghasilkan `latest.json` serta `SHA256SUMS.txt`.
+   - Membungkus biner Windows yang sama dalam `fotocopy-setup-windows-x86_64.exe` dan menguji pemasangan serta uninstall.
+   - Menandatangani metadata pembaruan untuk kedua biner dengan `UPDATE_SIGNING_KEY` dan mencatat hash installer di `SHA256SUMS.txt`.
    - Menerbitkan GitHub Release `vX.Y.Z` sebagai *latest release*.
+
+### Installer Windows
+
+Untuk mencoba installer sebelum merilis, jalankan workflow di atas secara manual dengan opsi `build_only` aktif. Ambil `fotocopy-setup-windows-x86_64.exe` dari artefak `fotocopy-windows`. GitHub Release tidak dibuat.
+
+Untuk membuat installer secara lokal di Windows:
+
+```powershell
+cargo build --release -p fotocopy-app --locked
+.\packaging\windows\build-installer.ps1
+```
+
+Installer tersedia di `dist/fotocopy-setup-windows-x86_64.exe`. Instalasi dilakukan untuk akun pengguna saat ini, di `%LOCALAPPDATA%\Programs\Manajemen Fotocopy`, tanpa hak administrator. Cari **Manajemen Fotocopy** di Start Menu untuk membukanya, atau di **Installed apps** untuk menghapusnya. Uninstall tidak menghapus data toko. Versi portable tetap tersedia sebagai `fotocopy-app-windows-x86_64.exe`.
+
+Installer ini belum menggunakan Authenticode. SmartScreen masih dapat menampilkan peringatan penerbit yang tidak dikenal.
 
 ## 4. Alur In-App Update pada Pengguna
 
