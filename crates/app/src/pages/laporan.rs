@@ -29,7 +29,6 @@ use sections::{date_value_to_ymd, render_page, ymd_to_date_value};
 pub(crate) const SERVICE_PAGE_SIZE: usize = 20;
 pub(crate) const DAILY_PAGE_SIZE: usize = 6;
 pub(crate) const LOW_STOCK_PAGE_SIZE: usize = 6;
-const TX_FETCH_LIMIT: i64 = 5000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReportMode {
@@ -404,7 +403,7 @@ pub fn load_range_report(s: &mut AppState) {
                     date_from: Some(from),
                     date_to: Some(to),
                     status: None,
-                    limit: Some(TX_FETCH_LIMIT),
+                    limit: None,
                 })
                 .map_err(|e| e.message);
             let prev_txs = if !prev_from.is_empty() && !prev_to.is_empty() {
@@ -412,7 +411,7 @@ pub fn load_range_report(s: &mut AppState) {
                     date_from: Some(prev_from),
                     date_to: Some(prev_to),
                     status: None,
-                    limit: Some(TX_FETCH_LIMIT),
+                    limit: None,
                 })
                 .unwrap_or_default()
             } else {
@@ -506,7 +505,7 @@ pub fn load_daily_report(s: &mut AppState) {
                     date_from: Some(date.clone()),
                     date_to: Some(date),
                     status: None,
-                    limit: Some(TX_FETCH_LIMIT),
+                    limit: None,
                 })
                 .map_err(|e| e.message);
             let prev_txs = if !prev_date.is_empty() {
@@ -514,7 +513,7 @@ pub fn load_daily_report(s: &mut AppState) {
                     date_from: Some(prev_date.clone()),
                     date_to: Some(prev_date),
                     status: None,
-                    limit: Some(TX_FETCH_LIMIT),
+                    limit: None,
                 })
                 .unwrap_or_default()
             } else {
@@ -1006,6 +1005,49 @@ mod tests {
             !s.laporan.daily_loading && s.laporan.daily_report.is_some()
         });
         assert_eq!(find_el_text(&rt, "laporan-kpi-revenue-value"), "Rp 30.000");
+    }
+
+    #[test]
+    fn headless_laporan_menghitung_semua_transaksi_saat_lebih_dari_5000() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _backend) = app_with_temp_backend(dir.path(), NavPage::Kasir).unwrap();
+        let conn = rusqlite::Connection::open(dir.path().join("fotocopy.db")).unwrap();
+        // 5.200 transaksi pada satu hari; 200 yang paling awal batal.
+        conn.execute_batch("BEGIN").unwrap();
+        for i in 0..5_200 {
+            let (status, stamp) = if i < 200 {
+                ("batal", "2026-12-17T02:00:00Z")
+            } else {
+                ("selesai", "2026-12-17T03:00:00Z")
+            };
+            conn.execute(
+                "INSERT INTO transactions(id,number,total,paid,\"change\",payment_method,status,created_at,updated_at) VALUES(?1,?1,500,500,0,'tunai',?2,?3,?3)",
+                rusqlite::params![format!("trx-{i}"), status, host_local_stamp(stamp)],
+            )
+            .unwrap();
+        }
+        conn.execute_batch("COMMIT").unwrap();
+
+        let mut rt = app.headless_runtime((1280.0, 1800.0), Env::default());
+        rt.frame(0.0);
+        rt.update(|s, _| {
+            s.laporan
+                .set_reference_date(NaiveDate::from_ymd_opt(2026, 12, 17).unwrap());
+        });
+        rt.frame(0.016);
+        click_key(&mut rt, "nav-laporan");
+        wait_until(&mut rt, |s| !s.laporan.range_loading && s.laporan.range_report.is_some());
+        assert_eq!(
+            find_el_text(&rt, "laporan-kpi-cancel-summary"),
+            "200 batal dari 5.200 transaksi"
+        );
+
+        click_key(&mut rt, "laporan-tab-daily");
+        wait_until(&mut rt, |s| !s.laporan.daily_loading && s.laporan.daily_report.is_some());
+        assert_eq!(
+            find_el_text(&rt, "laporan-kpi-cancel-summary"),
+            "200 batal dari 5.200 transaksi"
+        );
     }
 
     #[test]
