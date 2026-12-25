@@ -72,9 +72,10 @@ pub fn copy_db(src: &Connection, dst: &Path) -> Result<(), String> {
         fs::remove_file(dst).map_err(|e| e.to_string())?
     }
     let mut out = Connection::open(dst).map_err(|e| e.to_string())?;
+    // Pemanggil memegang kunci koneksi sampai selesai, jadi salin per 4 MB dengan jeda singkat saja.
     Backup::new(src, &mut out)
         .map_err(|e| e.to_string())?
-        .run_to_completion(5, std::time::Duration::from_millis(100), None)
+        .run_to_completion(1024, std::time::Duration::from_millis(5), None)
         .map_err(|e| e.to_string())?;
     let integrity: String = out
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
@@ -381,6 +382,24 @@ mod tests {
         .unwrap();
         drop(c);
         assert!(validate_backup(&newer).unwrap_err().contains("lebih baru"));
+    }
+    /// Koneksi terkunci selama penyalinan, jadi cadangan yang lambat ikut menahan transaksi Kasir.
+    #[test]
+    fn mencadangkan_database_besar_tetap_cepat() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Connection::open_in_memory().unwrap();
+        source
+            .execute_batch("CREATE TABLE isi(data BLOB); INSERT INTO isi VALUES(zeroblob(8388608));")
+            .unwrap();
+        let copy = dir.path().join("besar.db");
+        let start = std::time::Instant::now();
+        copy_db(&source, &copy).unwrap();
+        assert!(fs::metadata(&copy).unwrap().len() > 8_388_608);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "menyalin 8 MB butuh {:?}",
+            start.elapsed()
+        );
     }
     #[test]
     fn restore_name_rejects_paths_and_rotation_keeps_fourteen() {
