@@ -401,6 +401,25 @@
     }
 
 #[test]
+fn daftar_transaksi_tanpa_batas_memuat_semuanya() {
+    let c = Connection::open_in_memory().unwrap();
+    db::initialize(&c).unwrap();
+    for i in 0..150 {
+        c.execute(
+            "INSERT INTO transactions(id,number,total,paid,\"change\",payment_method,status,created_at,updated_at) VALUES(?1,?1,500,500,0,'tunai','selesai',?2,?2)",
+            rusqlite::params![format!("trx-{i}"), db::now()],
+        )
+        .unwrap();
+    }
+    let count = |limit| {
+        let filter = transactions::Filter { date_from: None, date_to: None, status: None, limit };
+        transactions::transactions_list_db(&c, filter).unwrap().len()
+    };
+    assert_eq!(count(None), 150);
+    assert_eq!(count(Some(20)), 20);
+}
+
+#[test]
 fn daftar_dan_pembatalan_transfer() {
     let mut c = Connection::open_in_memory().unwrap();
     db::initialize(&c).unwrap();

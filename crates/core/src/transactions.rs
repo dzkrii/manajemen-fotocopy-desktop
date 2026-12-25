@@ -26,6 +26,7 @@ pub struct Filter {
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     pub status: Option<String>,
+    /// Jumlah transaksi terbaru yang dimuat; `None` memuat semuanya.
     pub limit: Option<i64>,
 }
 #[derive(Serialize, Clone, Debug)]
@@ -188,7 +189,8 @@ pub fn transactions_list_db(
                 from.as_ref().map(|v| v.0.as_str()),
                 to.as_ref().map(|v| v.1.as_str()),
                 filter.status,
-                filter.limit.unwrap_or(100)
+                // Nilai negatif berarti tanpa batas di SQLite.
+                filter.limit.unwrap_or(-1)
             ],
             |r| r.get::<_, String>(0),
         )
